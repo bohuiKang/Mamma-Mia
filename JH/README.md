@@ -15,3 +15,5 @@
 
 https://www.youtube.com/watch?v=yGZ3607lfk8
 -> 기존 의자에 얹어서 사용할 수 있도록?
+
+# 조난객 탐색을 위한 온디바이스 AI 드론 협력 시스템
