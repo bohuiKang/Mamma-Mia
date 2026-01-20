@@ -302,12 +302,6 @@ Flower는 이런 식의 클라이언트-서버 FL 구현을 문서/예시로 지
 
 ---
 
-원하시면 다음 단계로, 팀이 바로 개발에 들어갈 수 있도록
-
-1. **FR/NFR 체크리스트(테스트 케이스 포함)**,
-2. **이벤트 로그 스키마(JSON 예시)**,
-3. **FL 데모 구성도(클라이언트 수/라운드/학습 파라미터)**
-   까지 한 번에 작성해 드리겠습니다.
 
 [1]: https://arxiv.org/abs/1810.05512?utm_source=chatgpt.com "Federated Learning for Keyword Spotting"
 [2]: https://flower.ai/blog/2023-11-15-federated-finetuning-of-openai-whisper-with-flower/?utm_source=chatgpt.com "Federated Finetuning of OpenAI's Whisper"
