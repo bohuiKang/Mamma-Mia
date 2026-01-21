@@ -63,14 +63,15 @@ Input: {raw_text}
         return SYSTEM_PROMPT + "\n\n" + user
 
     @torch.no_grad()
-    def _generate(self, prompt: str, max_new_tokens: int = 160) -> str:
+    def _generate(self, prompt: str, max_new_tokens: int = 96) -> str:
         inputs = self.tokenizer(prompt, return_tensors="pt").to(self.model.device)
         out = self.model.generate(
             **inputs,
             max_new_tokens=max_new_tokens,
             do_sample=False,
-            temperature=0.0,
-            eos_token_id=self.tokenizer.eos_token_id
+            use_cache=True,
+            eos_token_id=self.tokenizer.eos_token_id,
+            pad_token_id=self.tokenizer.eos_token_id,
         )
         return self.tokenizer.decode(out[0], skip_special_tokens=True)
 
