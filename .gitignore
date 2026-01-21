@@ -124,3 +124,10 @@ cython_debug/
 
 ### Local caches ###
 .cache/
+
+
+### Local model / weights (do not commit) ###
+models/
+*.pt
+*.safetensors
+*.onnx
