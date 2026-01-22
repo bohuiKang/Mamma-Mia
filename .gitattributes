@@ -1,0 +1,8 @@
+# 기본적으로 LF 사용
+* text=auto eol=lf
+
+# Python
+*.py text eol=lf
+
+# Shell
+*.sh text eol=lf
