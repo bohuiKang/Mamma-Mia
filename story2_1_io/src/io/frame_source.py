@@ -1,5 +1,6 @@
 from __future__ import annotations
 import time
+import os
 from dataclasses import dataclass
 from typing import Iterator, Optional
 
@@ -56,6 +57,10 @@ class FrameSource:
             ok, frame = self.cap.read()
             if not ok or frame is None:
                 fail += 1
+                # EOF handling for local files (smoke tests): stop iteration instead of busy-loop
+                if (not self.src_cfg.reconnect) and os.path.exists(self.src_cfg.uri):
+                    break
+            
                 if self.src_cfg.reconnect and fail >= self.src_cfg.max_read_fail:
                     self._close()
                     time.sleep(self.src_cfg.reconnect_backoff_sec)
