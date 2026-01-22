@@ -24,13 +24,11 @@ class FrameSource:
 
     def _open(self) -> None:
         uri = self.src_cfg.uri
-        # webcam shortcut: "0" -> int(0)
         if uri.isdigit():
             cap = cv2.VideoCapture(int(uri))
         else:
             cap = cv2.VideoCapture(uri)
 
-        # best-effort low-latency options
         try:
             cap.set(cv2.CAP_PROP_BUFFERSIZE, self.src_cfg.buffersize)
         except Exception:
@@ -68,8 +66,25 @@ class FrameSource:
                 continue
 
             fail = 0
+
+            # best-effort source position (works best for files; may be 0/unreliable for RTSP)
+            try:
+                src_pos_msec = int(self.cap.get(cv2.CAP_PROP_POS_MSEC) or 0)
+            except Exception:
+                src_pos_msec = 0
+            try:
+                src_pos_frames = int(self.cap.get(cv2.CAP_PROP_POS_FRAMES) or 0)
+            except Exception:
+                src_pos_frames = 0
+
             if self.scheduler.should_emit(frame_id):
-                ts_ms = int(time.time() * 1000)
-                yield FramePacket(ts_ms=ts_ms, frame_id=frame_id, frame_bgr=frame)
+                ts_ms = int(time.time() * 1000)  # wall-clock epoch ms
+                yield FramePacket(
+                    ts_ms=ts_ms,
+                    frame_id=frame_id,
+                    src_pos_msec=src_pos_msec,
+                    src_pos_frames=src_pos_frames,
+                    frame_bgr=frame,
+                )
 
             frame_id += 1
