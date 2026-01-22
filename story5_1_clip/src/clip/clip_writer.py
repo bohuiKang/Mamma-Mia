@@ -66,6 +66,14 @@ class ClipMeta:
     source_window_start_pos_frames: int = -1
     source_window_end_pos_frames: int = -1
 
+    # story 3-3 (text matching) - optional
+    text_query: str = ""
+    text_filter_enabled: bool = False
+    text_raw: float = 0.0
+    text_ema: float = 0.0
+    text_hit: int = 0
+    text_passed: bool = False
+
 
 @dataclass
 class ClipConfig:

@@ -135,7 +135,36 @@ def main():
 
         # optional: gate event selection by text match
         if args.text_filter:
-            keep_ids = set(scorer.select_topk_matches([t.track_id for t in tracks]))
+            cand_ids = [t.track_id for t in tracks]
+            keep_ids = set(scorer.select_topk_matches(cand_ids))
+
+            # debug: print why pass / fail
+            for tid in cand_ids:
+                snap = scorer.get_snapshot(tid)
+                raw = snap.get("raw", 0.0)
+                ema = snap.get("ema", 0.0)
+                hit = snap.get("hit", 0)
+
+                if tid in keep_ids:
+                    reason = "topk"
+                    passed = True
+                else:
+                    if ema < scorer.thr_ema:
+                        reason = "below_ema"
+                    elif raw < scorer.thr_raw:
+                        reason = "below_raw"
+                    elif hit < scorer.hit_N:
+                        reason = "low_hit"
+                    else:
+                        reason = "ranked_out"
+                    passed = False
+
+                print(
+                    f"[TEXT] ts={pkt.ts_ms} track={tid} "
+                    f"raw={raw:.3f} ema={ema:.3f} hit={hit} "
+                    f"pass={passed} ({reason})"
+                )
+
             tracks = [t for t in tracks if t.track_id in keep_ids]
 
         events = sel.update(pkt.ts_ms, tracks)
@@ -178,6 +207,18 @@ def main():
                 print(f"CLIP_START event_id={e.event_id} pre_frames={len(pre_frames)} out={args.out_dir}")
 
             elif e.status == "END":
+                # update story 3-3 stats into meta (best-effort)
+                sess = writer.active.get(e.event_id)
+                if sess is not None:
+                    snap = scorer.get_snapshot(e.track_id)
+                    sess.meta.text_query = args.text
+                    sess.meta.text_filter_enabled = bool(args.text_filter)
+                    sess.meta.text_raw = float(snap.get('raw', 0.0))
+                    sess.meta.text_ema = float(snap.get('ema', 0.0))
+                    sess.meta.text_hit = int(snap.get('hit', 0))
+                    if args.text_filter:
+                        sess.meta.text_passed = (e.track_id in set(scorer.select_topk_matches([e.track_id])))
+
                 ending[e.event_id] = e.end_ts_ms + args.post_ms
                 src_end_fid[e.event_id] = int(pkt.frame_id)
                 print(f"CLIP_END_REQUEST event_id={e.event_id} deadline_ts={ending[e.event_id]}")

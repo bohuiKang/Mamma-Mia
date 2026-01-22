@@ -94,3 +94,16 @@ class TrackTextScorer:
 
     def get_state(self, track_id: int) -> Optional[TrackScoreState]:
         return self._state.get(track_id)
+
+
+    def get_snapshot(self, track_id: int) -> dict:
+        """Return latest scoring state for track_id."""
+        st = getattr(self, "states", {}).get(track_id) if hasattr(self, "states") else None
+        if st is None:
+            return {"raw": 0.0, "ema": 0.0, "hit": 0}
+        # 다양한 필드명 방어
+        raw = float(getattr(st, "last_raw", getattr(st, "raw", 0.0)) or 0.0)
+        ema = float(getattr(st, "ema", 0.0) or 0.0)
+        hit = int(getattr(st, "hit", getattr(st, "hit_streak", 0)) or 0)
+        return {"raw": raw, "ema": ema, "hit": hit}
+
