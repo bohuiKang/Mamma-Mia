@@ -2,12 +2,14 @@ from ultralytics import YOLO
 from ultralytics.utils.loss import v8DetectionLoss
 from ultralytics.data.utils import check_det_dataset
 from ultralytics.data.dataset import YOLODataset
-from ultralytics.utils import IterableSimpleNamespace
 
 import torch
-from torch.utils.data import Dataset, DataLoader
+from torch.utils.data import DataLoader
 from tqdm import tqdm
 from types import SimpleNamespace
+import pickle, json, base64
+from datetime import datetime
+import requests
 
 """
 # 중요: 배치별 데이터 형식
@@ -69,6 +71,7 @@ def get_grads(model, dataset):
     """
     # 훈련 모드
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    print(device)
     net = model.model.to(device)
     net.args = SimpleNamespace(box=7.5, cls=0.5, dfl=1.5)
     criterion = v8DetectionLoss(net)
@@ -105,13 +108,50 @@ def get_grads(model, dataset):
     torch.cuda.empty_cache()
     return grads
 
+def encode_grads(grads):
+    grads_binary = pickle.dumps(grads)
+    grads_base64 = base64.b64encode(grads_binary).decode('utf-8')
+    return grads_base64
+
 if __name__ == "__main__":
     data_info = check_det_dataset('coco128.yaml')
     dataset = YOLODataset(
         img_path=data_info['train'],
         data=data_info,
-        augment=True,  # 3번 전략(Consistency) 테스트 시 True로 설정 가능
-        cache=False    # 메모리 절약을 위해 False 권장
+        augment=True,
+        cache=False
     )
     model = YOLO("yolov8n.pt")
-    print(get_grads(model, dataset))
+    # 2. Gradient 추출
+    grads = get_grads(model, dataset)
+
+    # 3. JSON 데이터 구성
+    data = {
+        "edge_id": "jetson_node_01",
+        "base_created_at": datetime.now().isoformat(),
+        "base_version": "v1.0.0",
+        "n_samples": len(dataset),
+        "grads": encode_grads(grads)
+    }
+
+    # 4. 로컬에 데이터 저장(center 취합 확인용)
+    save_path = "../grad_example_b64.json"
+    with open(save_path, "w", encoding="utf-8") as json_file:
+        json.dump(data, json_file)
+
+    # 5. 메인 서버에 request 시도
+    SERVER_URL = "http://localhost:8000/collect-grads"
+    try:
+        # json 인자에 data를 넣으면 requests 라이브러리가 자동으로 
+        # Content-Type: application/json 설정과 직렬화를 수행합니다.
+        response = requests.post(SERVER_URL, json=data)
+        
+        if response.status_code == 200:
+            print("✅ 성공: 그라디언트가 서버 DB에 안전하게 저장되었습니다.")
+            print(f"서버 응답: {response.json()}")
+        else:
+            print(f"❌ 실패: 서버 에러 (상태 코드: {response.status_code})")
+            print(f"상세 내용: {response.text}")
+
+    except Exception as e:
+        print(f"❌ 연결 실패: 서버와 통신할 수 없습니다. ({e})")
