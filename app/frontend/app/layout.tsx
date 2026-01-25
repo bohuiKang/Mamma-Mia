@@ -1,0 +1,42 @@
+"use client";
+
+import React from "react";
+import { Geist, Geist_Mono } from "next/font/google";
+import { Analytics } from "@vercel/analytics/next";
+import "./globals.css";
+import { MainNav } from "@/components/sidebar/main-nav";
+import { usePathname } from "next/navigation";
+import { AuthWrapper } from "@/components/auth/auth-wrapper";
+
+const geistSans = Geist({ subsets: ["latin"] });
+const geistMono = Geist_Mono({ subsets: ["latin"] });
+
+export default function RootLayout({
+  children,
+}: Readonly<{
+  children: React.ReactNode;
+}>) {
+  const pathname = usePathname();
+
+  const isLoginPage = pathname === "/login";
+
+  return (
+    <html lang="ko" className="dark">
+      <body className={`${geistSans.className} antialiased bg-[#020617] text-slate-100 h-screen overflow-hidden`}>
+        <AuthWrapper>
+          {isLoginPage ? (
+            children
+          ) : (
+            <div className="flex h-full w-full">
+              <MainNav />
+              <div className="flex-1 relative overflow-hidden">
+                {children}
+              </div>
+            </div>
+          )}
+        </AuthWrapper>
+        <Analytics />
+      </body>
+    </html>
+  );
+}
