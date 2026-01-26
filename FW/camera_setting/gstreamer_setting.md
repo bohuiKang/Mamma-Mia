@@ -8,9 +8,19 @@ sudo apt-get install -y \
   python3-gi gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0 \
   v4l-utils sqlite3
 ```
+
+update는 패키지 목록만 갱신 -> 재부팅 필요가 없음.
+
+sd로 Jetson 부팅 했으면 루트 파일 시스템으로 이미 마운트 되어있는 상태라서 추가 "SD 마운트" 필요 없음.
 ```
-sudo mkdir -p /mnt/ssd/cam01
-sudo chown -R $USER:$USER /mnt/ssd/cam01
+# bash
+# 확인 방법
+df -h /
+```
+
+```
+sudo mkdir -p /mnt/cctv/cam01
+sudo chown -R $USER:$USER /mnt/cctv
 
 ```
 
@@ -18,6 +28,18 @@ sudo chown -R $USER:$USER /mnt/ssd/cam01
 ```
 ls -l /dev/video0
 v4l2-ctl -d /dev/video0 --all
+```
+
+/dev/video0 는 리눅스 커널이 카메라 인식했을 때 자동으로 생성하는 디바이스 파일
+
+그 카메라가 지원하는 출력 포맷(H264/MJPG/YUYV 등), 해상도, fps 목록을 보여줌
+
+mode=auto가 무엇을 선택할지(또는 강제 설정할지)를 결정
+
+```
+# record_cam.py에서
+ass Config:
+  mode: str = "auto"              # auto|h264|mjpeg|raw
 ```
 
 GStreamer 요소 존재 확인

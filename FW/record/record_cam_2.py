@@ -136,7 +136,7 @@ def init_db(db_path: str):
 class Config:
     device: str = "/dev/video0"
     cam_id: str = "cam01"
-    root_dir: str = "/mnt/ssd/cam01"
+    root_dir: str = "/mnt/cctv/cam01"
 
     width: int = 1920
     height: int = 1080
@@ -703,7 +703,7 @@ def build_parser():
     r = sub.add_parser("record", help="녹화 시작")
     r.add_argument("--device", default="/dev/video0")
     r.add_argument("--cam-id", default="cam01")
-    r.add_argument("--root", default="/mnt/ssd/cam01")
+    r.add_argument("--root", default="/mnt/cctv/cam01")
     r.add_argument("--width", type=int, default=1920)
     r.add_argument("--height", type=int, default=1080)
     r.add_argument("--fps", type=int, default=15)
@@ -716,7 +716,7 @@ def build_parser():
 
     # extract
     e = sub.add_parser("extract", help="시간 범위로 클립 추출")
-    e.add_argument("--root", default="/mnt/ssd/cam01", help="metadata.sqlite3가 있는 루트")
+    e.add_argument("--root", default="/mnt/cctv/cam01", help="metadata.sqlite3가 있는 루트")
     e.add_argument("--cam-id", default="cam01")
     e.add_argument("--start", required=True, help="ISO(권장) 또는 epoch ms")
     e.add_argument("--end", required=True, help="ISO(권장) 또는 epoch ms")
