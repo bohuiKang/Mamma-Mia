@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Environment variables
+.env
+venv/
+
+# IDE specific files (e.g., VS Code)
+.vscode/
+
+# Editor backup files
+*~
+
+# Misc
+.DS_Store
+.pytest_cache/
