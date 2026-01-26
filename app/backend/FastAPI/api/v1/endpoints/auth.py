@@ -2,8 +2,8 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlmodel import Session, select
 from database import get_session
 from models import User, AuditLog
-from schemas import LoginRequest, Token, UserRead
-from auth import verify_password, create_access_token, get_password_hash
+from schemas import LoginRequest, Token, UserRead, UserCreate
+from security import verify_password, create_access_token, get_password_hash
 from datetime import datetime
 
 router = APIRouter()
@@ -50,15 +50,15 @@ def login(request: LoginRequest, db: Session = Depends(get_session)):
 
 # Temporary register for testing
 @router.post("/register", response_model=UserRead)
-def register(username: str, password: str, roles: str = "operator", db: Session = Depends(get_session)):
-    existing_user = db.exec(select(User).where(User.username == username)).first()
+def register(user_data: UserCreate, db: Session = Depends(get_session)):
+    existing_user = db.exec(select(User).where(User.username == user_data.username)).first()
     if existing_user:
         raise HTTPException(status_code=400, detail="Username already registered")
     
     new_user = User(
-        username=username,
-        password_hash=get_password_hash(password),
-        roles=roles
+        username=user_data.username,
+        password_hash=get_password_hash(user_data.password),
+        roles=user_data.roles
     )
     db.add(new_user)
     db.commit()

@@ -7,6 +7,7 @@ import "./globals.css";
 import { MainNav } from "@/components/sidebar/main-nav";
 import { usePathname } from "next/navigation";
 import { AuthWrapper } from "@/components/auth/auth-wrapper";
+import { Toaster } from "@/components/ui/toaster";
 
 const geistSans = Geist({ subsets: ["latin"] });
 const geistMono = Geist_Mono({ subsets: ["latin"] });
@@ -36,6 +37,7 @@ export default function RootLayout({
           )}
         </AuthWrapper>
         <Analytics />
+        <Toaster />
       </body>
     </html>
   );
