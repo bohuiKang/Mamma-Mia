@@ -6,7 +6,7 @@ sudo apt-get install -y \
   gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly \
   gstreamer1.0-libav \
   python3-gi gir1.2-gstreamer-1.0 gir1.2-gst-plugins-base-1.0 \
-  v4l-utils sqlite3
+  v4l-utils sqlite3 ffmpeg
 ```
 
 update는 패키지 목록만 갱신 -> 재부팅 필요가 없음.
@@ -21,7 +21,7 @@ df -h /
 ```
 sudo mkdir -p /mnt/cctv/cam01
 sudo chown -R $USER:$USER /mnt/cctv
-
+# 관리자 권한으로 폴더 소유권 변경
 ```
 
 웹캡 인식 확인
@@ -48,6 +48,16 @@ gst-inspect-1.0 splitmuxsink
 gst-inspect-1.0 x264enc
 gst-inspect-1.0 v4l2src
 ```
+```
+# 실제 실행 코드
+gst-inspect-1.0 splitmuxsink >/dev/null && echo "splitmuxsink OK"
+gst-inspect-1.0 v4l2src >/dev/null && echo "v4l2src OK"
+gst-inspect-1.0 x264enc >/dev/null && echo "x264enc OK"
+python3 -c "import gi; gi.require_version('Gst','1.0'); from gi.repository import Gst; print('Python GI OK')"
+v4l2-ctl --version
+
+```
+
 
 ```
 python3 -c "import gi; gi.require_version('Gst','1.0'); from gi.repository import Gst; print('OK')"
@@ -63,7 +73,7 @@ sqlite3 /mnt/ssd/cam01/metadata.sqlite3 \
 python3 record_cam.py \
   --device /dev/video0 \
   --cam-id cam01 \
-  --root /mnt/ssd/cam01 \
+  --root /mnt/cctv/cam01 \
   --mode auto \
   --width 1920 --height 1080 --fps 15 \
   --segment-seconds 300 \
