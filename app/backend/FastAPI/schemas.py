@@ -17,6 +17,25 @@ class UserRead(UserBase):
     class Config:
         from_attributes = True
 
+class AdminUserRead(BaseModel):
+    id: int
+    username: str
+    roles: List[str]
+    status: str
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
+class AdminUserCreate(BaseModel):
+    username: str
+    password: Optional[str] = None
+    roles: List[str]
+
+class AdminUserUpdate(BaseModel):
+    status: Optional[str] = None
+    roles: Optional[List[str]] = None
+
 class Token(BaseModel):
     access_token: str
     token_type: str

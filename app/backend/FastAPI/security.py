@@ -7,7 +7,12 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-SECRET_KEY = os.getenv("SECRET_KEY", "mia-search-super-secret-key-12345")
+# SECRET_KEY should be set in environment variables for security.
+# The default value is only for development convenience.
+SECRET_KEY = os.getenv("SECRET_KEY")
+if not SECRET_KEY:
+    # In a real production environment, you should raise an error or use a more secure fallback.
+    SECRET_KEY = "mia-search-super-secret-key-12345"
 ALGORITHM = os.getenv("ALGORITHM", "HS256")
 ACCESS_TOKEN_EXPIRE_MINUTES = int(os.getenv("ACCESS_TOKEN_EXPIRE_MINUTES", "480"))
 
