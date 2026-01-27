@@ -85,7 +85,7 @@ def update_server_model(model, final_grads, lr=0.01):
     optimizer.zero_grad()
 
 
-if __name__ == "__main__":
+def train(version='v1.0.0', target_time=datetime(2026, 1, 22), model_path="yolov8n.pt"):
     db = SessionLocal()
     data = get_gradients_by_version_and_time(db, version='v1.0.0', target_time=datetime(2026, 1, 22))
     grads = []
@@ -96,9 +96,9 @@ if __name__ == "__main__":
         sample_sum += n_samples
     final_grads = aggregate_grads_pure_sum(grads, sample_sum)
 
-    model = YOLO("yolov8n.pt")
+    model = YOLO(model_path)
     update_server_model(model.model, final_grads, lr=0.01)
-    model.save("updated_model.pt")
+    model.save("global_models/updated_model.pt")
     
-
-
+if __name__ == "__main__":
+    train()

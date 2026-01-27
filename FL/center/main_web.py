@@ -2,9 +2,12 @@ from fastapi import FastAPI, Depends, HTTPException
 from sqlalchemy.orm import Session
 from sqlalchemy import desc
 from ORM import SessionLocal, init_db, ModelStorage, GradientPool
+
 from apscheduler.schedulers.background import BackgroundScheduler
 from apscheduler.triggers.cron import CronTrigger
 from contextlib import asynccontextmanager
+from FL_trainer import train
+
 import base64
 import requests
 import os
@@ -32,20 +35,21 @@ def aggregate_and_push_model():
     """2단계: 취합된 그라디언트로 모델 업데이트 후 엣지로 배포"""
     print("🔄 [Scheduler] Aggregating gradients and pushing new model...")
     
-    model_path = "./global_models/yolo_v8_updated.pt"
-    
+    model_path = "./global_models/updated_model.pt"
+
+    train()
     # 모델 업데이트 로직 (FL Aggregation)이 끝났다고 가정
     if os.path.exists(model_path):
         with open(model_path, 'rb') as f:
-            files = {'model': f}
+            files = {'model_file': f}
             data = {'version': 'v1.0.0'}
             for edge in EDGE_DEVICES:
                 try:
                     url = f"http://{edge['ip']}:{edge['port']}/update-model"
                     response = requests.post(url, files=files, data=data, timeout=30)
-                    print(f"✅ Pushed to {edge['id']}: {response.status_code}")
+                    print(f"Pushed to {edge['id']}: {response.status_code}")
                 except Exception as e:
-                    print(f"❌ Failed to push to {edge['id']}: {e}")
+                    print(f"Failed to push to {edge['id']}: {e}")
 
 
 @asynccontextmanager
@@ -62,6 +66,7 @@ async def lifespan(app: FastAPI):
 
     # [Shutdown] 앱이 종료될 때 실행될 로직
     scheduler.shutdown()
+
 # -----------------------------앱 정의-------------------------------
 app = FastAPI(lifespan=lifespan)
 init_db() # 테이블 자동 생성
