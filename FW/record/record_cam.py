@@ -138,8 +138,8 @@ class Config:
     cam_id: str = "cam01"
     root_dir: str = "/mnt/cctv/cam01"
 
-    width: int = 1920
-    height: int = 1080
+    width: int = 1280 # 1920
+    height: int = 720 # 1080
     fps: int = 15
 
     segment_seconds: int = 300      # 5분
@@ -150,7 +150,7 @@ class Config:
     min_free_gb: float = 5.0
 
     mode: str = "auto"              # auto|h264|mjpeg|raw
-    bitrate_kbps: int = 3000
+    bitrate_kbps: int = 1500 # 3000
 
     retention_check_interval_sec: int = 600
     disk_check_interval_sec: int = 60
@@ -160,42 +160,53 @@ class Config:
 # GStreamer 파이프라인 생성
 # =============================
 def build_pipeline(cfg: Config, session_dir: str, mode: str) -> str:
-    """
-    splitmuxsink 기반 분할 녹화 파이프라인 생성
-    - splitmuxsink name=smux
-    - location은 fallback으로만 두고, format-location(-full)로 파일명 강제
-    """
     max_size_time_ns = cfg.segment_seconds * 1_000_000_000
     fallback_location = os.path.join(session_dir, "seg_%05d.mp4")
 
     tail = (
-        "h264parse config-interval=1 ! queue ! "
-        f"splitmuxsink name=smux muxer=qtmux max-size-time={max_size_time_ns} "
+        "h264parse config-interval=1 ! "
+        "video/x-h264,stream-format=avc,alignment=au ! "
+        f"splitmuxsink name=smux muxer-factory=mp4mux "
+        f"max-size-time={max_size_time_ns} "
+        "max-size-bytes=0 send-keyframe-requests=true "
         f'location="{fallback_location}"'
     )
 
-    if mode == "h264":
+    enc_x264 = (
+        f"x264enc tune=zerolatency speed-preset=superfast bitrate={cfg.bitrate_kbps} "
+        f"key-int-max={cfg.fps*2} bframes=0 ! "
+    )
+
+    # 중요: 소스는 30fps로 받고(웹캠 지원값), videorate로 cfg.fps로 맞춤
+    force_fps = f"videorate ! video/x-raw,framerate={cfg.fps}/1"
+
+    if mode == "mjpeg":
+        return (
+            f"v4l2src device={cfg.device} do-timestamp=true ! "
+            f"image/jpeg,width={cfg.width},height={cfg.height},framerate=30/1 ! "
+            "jpegdec ! videoconvert ! "
+            f"{force_fps} ! "
+            f"{enc_x264}"
+            f"{tail}"
+        )
+    
+    elif mode == "h264":
         return (
             f"v4l2src device={cfg.device} do-timestamp=true ! "
             f"video/x-h264,width={cfg.width},height={cfg.height},framerate={cfg.fps}/1 ! "
-            f"{tail}"
-        )
-    elif mode == "mjpeg":
-        return (
-            f"v4l2src device={cfg.device} do-timestamp=true ! "
-            f"image/jpeg,width={cfg.width},height={cfg.height},framerate={cfg.fps}/1 ! "
-            "jpegdec ! videoconvert ! queue ! "
-            f"x264enc tune=zerolatency speed-preset=veryfast bitrate={cfg.bitrate_kbps} "
-            f"key-int-max={cfg.fps*2} bframes=0 ! "
+            "h264parse ! avdec_h264 ! "
+            "videoconvert ! "
+            f"{force_fps} ! "
+            f"{enc_x264}"
             f"{tail}"
         )
     else:
         return (
             f"v4l2src device={cfg.device} do-timestamp=true ! "
             f"video/x-raw,width={cfg.width},height={cfg.height},framerate={cfg.fps}/1 ! "
-            "videoconvert ! queue ! "
-            f"x264enc tune=zerolatency speed-preset=veryfast bitrate={cfg.bitrate_kbps} "
-            f"key-int-max={cfg.fps*2} bframes=0 ! "
+            "videoconvert ! "
+            f"{force_fps} ! "
+            f"{enc_x264}"
             f"{tail}"
         )
 
@@ -704,15 +715,15 @@ def build_parser():
     r.add_argument("--device", default="/dev/video0")
     r.add_argument("--cam-id", default="cam01")
     r.add_argument("--root", default="/mnt/cctv/cam01")
-    r.add_argument("--width", type=int, default=1920)
-    r.add_argument("--height", type=int, default=1080)
+    r.add_argument("--width", type=int, default=1280) # 1920
+    r.add_argument("--height", type=int, default=720) # 1080
     r.add_argument("--fps", type=int, default=15)
     r.add_argument("--segment-seconds", type=int, default=300)
     r.add_argument("--retention-days", type=int, default=7)
     r.add_argument("--min-free-percent", type=float, default=10.0)
     r.add_argument("--min-free-gb", type=float, default=5.0)
     r.add_argument("--mode", default="auto")  # auto|h264|mjpeg|raw
-    r.add_argument("--bitrate-kbps", type=int, default=3000)
+    r.add_argument("--bitrate-kbps", type=int, default=1500) # 3000
 
     # extract
     e = sub.add_parser("extract", help="시간 범위로 클립 추출")
