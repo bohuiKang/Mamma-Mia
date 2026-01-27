@@ -91,6 +91,10 @@ def run_once(
 
     except Exception as e:
         attempts += 1
+
+        # Non-retryable: schema/validation errors should not be retried
+        if isinstance(e, ValueError):
+            attempts = cfg.max_attempts
         fail_state = {
             "status": "failed",
             "attempts": attempts,
