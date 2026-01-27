@@ -55,3 +55,31 @@ class AuditLogCreate(BaseModel):
     resource_id: Optional[str] = None
     status: str
     details: Optional[str] = None
+
+# Search Related Schemas
+class SearchRequest(BaseModel):
+    raw_text: str
+    start_time: datetime
+    end_time: Optional[datetime] = None  # None indicates "Real-time" search
+    cctv_ids: List[str]
+
+class SearchPayload(BaseModel):
+    index: int
+    raw_text: str
+    start_time: datetime
+    end_time: Optional[datetime] = None
+    cctv_ids: List[str]
+
+class SearchResultItem(BaseModel):
+    id: str
+    terminal_id: str
+    timestamp: datetime
+    image_url: Optional[str] = None
+    score: float
+    metadata: Optional[dict] = None
+
+class SearchResponse(BaseModel):
+    payload: SearchPayload
+    results: List[SearchResultItem]
+    total_count: int
+    execution_time_ms: float

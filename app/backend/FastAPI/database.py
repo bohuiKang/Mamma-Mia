@@ -20,5 +20,36 @@ def get_session():
         yield session
 
 def init_db():
-    # SQLModel.metadata.create_all(engine)
-    pass # We already have schema.sql, but we can use this to ensure tables exist
+    from models import User, AuditLog, SearchSession  # Import to register models with SQLModel
+    from security import get_password_hash
+    from sqlmodel import select
+
+    SQLModel.metadata.create_all(engine)
+
+    # Initial User Creation
+    with Session(engine) as session:
+        # Check if admin exists
+        user = session.exec(select(User).where(User.username == "admin")).first()
+        if not user:
+            admin_user = User(
+                username="admin",
+                password_hash=get_password_hash("admin123"), # Default password
+                roles="admin",
+                is_active=True
+            )
+            session.add(admin_user)
+            print("Created default admin user.")
+        
+        # Check if operator exists
+        user = session.exec(select(User).where(User.username == "operator")).first()
+        if not user:
+            operator_user = User(
+                username="operator",
+                password_hash=get_password_hash("operator123"), # Default password
+                roles="operator",
+                is_active=True
+            )
+            session.add(operator_user)
+            print("Created default operator user.")
+            
+        session.commit()

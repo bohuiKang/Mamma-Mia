@@ -1,6 +1,8 @@
 from datetime import datetime
 from typing import Optional
 from sqlmodel import SQLModel, Field
+from sqlalchemy import Column
+from sqlalchemy.dialects.mysql import JSON
 
 class User(SQLModel, table=True):
     __tablename__ = "users"
@@ -26,3 +28,15 @@ class AuditLog(SQLModel, table=True):
     status: str
     details: Optional[str] = None
     created_at: datetime = Field(default_factory=datetime.now)
+
+class SearchSession(SQLModel, table=True):
+    __tablename__ = "search_sessions"
+    
+    id: Optional[int] = Field(default=None, primary_key=True)
+    search_id: str = Field(index=True, unique=True) # Added
+    user_id: Optional[int] = Field(default=None, foreign_key="users.id")
+    prompt: str # Renamed from raw_text
+    filters: dict = Field(default_factory=dict, sa_column=Column(JSON)) # Added
+    status: str = Field(default="PENDING") # Added
+    created_at: datetime = Field(default_factory=datetime.now)
+
