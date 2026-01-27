@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useSearchStore, DEMO_CAMERAS } from "@/lib/store";
 import { Button } from "@/components/ui/button";
@@ -55,7 +55,12 @@ export function SearchSidebar({ isCollapsed = false, onToggleCollapse }: SearchS
     stopSearch,
     searchHistory,
     restoreFromHistory,
+    fetchHistory,
   } = useSearchStore();
+
+  useEffect(() => {
+    fetchHistory();
+  }, [fetchHistory]);
 
   const handleStartSearch = () => {
     if (!query.trim()) {
