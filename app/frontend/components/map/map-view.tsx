@@ -1,337 +1,346 @@
 "use client";
 
-import React from "react"
-
-import { useEffect, useRef, useState, useCallback } from "react";
-import { useSearchStore, DEMO_CAMERAS } from "@/lib/store";
-import type { CircleSelection } from "@/lib/types";
+import React, { useRef, useState, useEffect, useCallback, useMemo } from "react";
+import Image from "next/image";
+import { MapPin, Trash2, MousePointer2, Target } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { ZoomIn, ZoomOut, Layers, RotateCcw } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { useSearchStore } from "@/lib/store";
+import { CircleSelection } from "@/lib/types";
 
 interface MapViewProps {
   className?: string;
 }
 
+/**
+ * MapView 컴포넌트
+ * 지도 표시, CCTV 마커 렌더링, 탐색 구역(원) 그리기 기능을 담당합니다.
+ * 화면 크기에 상관없이 일관성을 유지하기 위해 0-100 정규화된 좌표계를 사용합니다.
+ */
 export function MapView({ className }: MapViewProps) {
   const mapRef = useRef<HTMLDivElement>(null);
-  const [zoom, setZoom] = useState(15);
-  const [center, setCenter] = useState({ lat: 37.5665, lng: 126.978 });
-  const [isDragging, setIsDragging] = useState(false);
-  const [dragStart, setDragStart] = useState({ x: 0, y: 0 });
-  const [offset, setOffset] = useState({ x: 0, y: 0 });
-  const [drawingCircle, setDrawingCircle] = useState<{
-    center: { x: number; y: number };
-    radius: number;
-  } | null>(null);
+  const [imgDims, setImgDims] = useState<{ w: number; h: number } | null>(null);
 
   const {
     circles,
     addCircle,
     removeCircle,
-    updateCircleRadius,
+    clearCircles,
     selectedCctvIds,
     setSelectedCctvIds,
+    manualOverrideIds,
+    toggleManualOverride,
     isDrawingMode,
+    isSearching,
+    cameras,
+    fetchCameras
   } = useSearchStore();
 
-  // Convert lat/lng to pixel position
-  const latLngToPixel = useCallback(
-    (lat: number, lng: number) => {
-      const scale = Math.pow(2, zoom) * 0.5;
-      const x = (lng - center.lng) * scale * 1000 + offset.x;
-      const y = (center.lat - lat) * scale * 1000 + offset.y;
-      return { x, y };
-    },
-    [zoom, center, offset]
-  );
+  const [isDrawing, setIsDrawing] = useState(false);
+  const [drawingStart, setDrawingStart] = useState<{ x: number; y: number } | null>(null);
+  const [currentMouse, setCurrentMouse] = useState<{ x: number; y: number } | null>(null);
 
-  // Convert pixel to lat/lng
-  const pixelToLatLng = useCallback(
-    (x: number, y: number) => {
-      const scale = Math.pow(2, zoom) * 0.5;
-      const lng = (x - offset.x) / (scale * 1000) + center.lng;
-      const lat = center.lat - (y - offset.y) / (scale * 1000);
-      return { lat, lng };
-    },
-    [zoom, center, offset]
-  );
-
-  // Calculate distance between two points
-  const calculateDistance = (
-    p1: { x: number; y: number },
-    p2: { x: number; y: number }
-  ) => {
-    return Math.sqrt(Math.pow(p2.x - p1.x, 2) + Math.pow(p2.y - p1.y, 2));
-  };
-
-  // Check if camera is inside circle
-  const isCameraInCircle = useCallback(
-    (camera: (typeof DEMO_CAMERAS)[0], circle: CircleSelection) => {
-      const cameraPixel = latLngToPixel(camera.lat, camera.lng);
-      const circlePixel = latLngToPixel(circle.center.lat, circle.center.lng);
-      const distance = calculateDistance(cameraPixel, circlePixel);
-      const radiusInPixels = (circle.radius / 100) * Math.pow(2, zoom - 10);
-      return distance <= radiusInPixels;
-    },
-    [latLngToPixel, zoom]
-  );
-
-  // Update selected cameras based on circles
+  // 초기 데이터(CCTV 목록) 로드
   useEffect(() => {
-    if (circles.length === 0) {
-      return;
+    fetchCameras();
+  }, [fetchCameras]);
+
+  /**
+   * getCoverTransform
+   * CSS 'object-cover' 속성을 사용할 때 이미지의 스케일과 잘려나간 오프셋을 계산합니다.
+   * 화면의 픽셀 좌표를 원본 이미지 좌표로 매핑하는 데 필수적입니다.
+   */
+  const getCoverTransform = useCallback(() => {
+    if (!mapRef.current || !imgDims) return null;
+    const rect = mapRef.current.getBoundingClientRect();
+    const containerRatio = rect.width / rect.height;
+    const imageRatio = imgDims.w / imgDims.h;
+
+    let scale, offsetX = 0, offsetY = 0;
+    if (containerRatio > imageRatio) {
+      // 컨테이너가 이미지보다 더 넓은 경우 (위아래가 잘림)
+      scale = rect.width / imgDims.w;
+      offsetY = (rect.height - imgDims.h * scale) / 2;
+    } else {
+      // 컨테이너가 이미지보다 더 세로로 긴 경우 (좌우가 잘림)
+      scale = rect.height / imgDims.h;
+      offsetX = (rect.width - imgDims.w * scale) / 2;
     }
 
-    const selectedIds = DEMO_CAMERAS.filter((camera) =>
-      circles.some((circle) => isCameraInCircle(camera, circle))
-    ).map((c) => c.id);
+    return { scale, offsetX, offsetY, rect };
+  }, [imgDims]);
 
-    setSelectedCctvIds(selectedIds);
-  }, [circles, isCameraInCircle, setSelectedCctvIds]);
+  /**
+   * 좌표 변환: 퍼센트(0-100) -> 화면상의 픽셀(px)
+   */
+  const posToPixel = useCallback((x_pos: number, y_pos: number) => {
+    const transform = getCoverTransform();
+    if (!transform || !imgDims) return { x: 0, y: 0 };
+    const { scale, offsetX, offsetY } = transform;
+    return {
+      x: (x_pos / 100) * imgDims.w * scale + offsetX,
+      y: (y_pos / 100) * imgDims.h * scale + offsetY
+    };
+  }, [getCoverTransform, imgDims]);
 
-  // Handle mouse events for drawing
-  const handleMouseDown = (e: React.MouseEvent) => {
-    if (!mapRef.current) return;
+  /**
+   * 좌표 변환: 화면상의 픽셀(px) -> 퍼센트(0-100)
+   */
+  const pixelToPos = useCallback((x: number, y: number) => {
+    const transform = getCoverTransform();
+    if (!transform || !imgDims) return { x: 0, y: 0 };
+    const { scale, offsetX, offsetY } = transform;
+    return {
+      x: ((x - offsetX) / (imgDims.w * scale)) * 100,
+      y: ((y - offsetY) / (imgDims.h * scale)) * 100
+    };
+  }, [getCoverTransform, imgDims]);
 
+  /**
+   * 원 안에 들어와 있는 카메라들을 계산합니다.
+   * 이미지 종횡비를 고려하여 화면상에 보이는 원과 실제 선택 범위가 일치하도록 합니다.
+   */
+  const getCamerasInCircles = useCallback((currentCircles: CircleSelection[]) => {
+    if (currentCircles.length === 0 || !imgDims) return [];
+    const imageRatio = imgDims.w / imgDims.h;
+
+    return cameras.filter(camera => {
+      const cx = camera.x_pos ?? 0;
+      const cy = camera.y_pos ?? 0;
+      return currentCircles.some(circle => {
+        // 종횡비 보정된 Euclidean 거리 계산 (유클리드 거리)
+        const dx = (cx - circle.center.lng) * imageRatio;
+        const dy = cy - circle.center.lat;
+        const distance = Math.sqrt(dx * dx + dy * dy);
+        return distance <= (circle.radius);
+      });
+    }).map(c => c.id);
+  }, [cameras, imgDims]);
+
+  /**
+   * 현재 그리고 있는 중인 원 안에 포함된 카메라 목록 (실시간 미리보기용)
+   */
+  const camsInDrawingCircle = useMemo(() => {
+    if (!drawingStart || !currentMouse || !imgDims) return [];
+    const imageRatio = imgDims.w / imgDims.h;
+    const dx = (currentMouse.x - drawingStart.x) * imageRatio;
+    const dy = currentMouse.y - drawingStart.y;
+    const radius = Math.sqrt(dx * dx + dy * dy);
+
+    return getCamerasInCircles([{
+      id: "temp",
+      center: { lat: drawingStart.y, lng: drawingStart.x },
+      radius: radius
+    }]);
+  }, [drawingStart, currentMouse, getCamerasInCircles, imgDims]);
+
+  /**
+   * 저장된 원 + 수동 선택 상태를 결합하여 최종 선택된 CCTV 아이디 목록을 동기화합니다.
+   * 로직: (원 안에 있는가 XOR 수동으로 클릭했는가)
+   */
+  useEffect(() => {
+    const camsInCircles = getCamerasInCircles(circles);
+    const finalIds = cameras.filter(cam => {
+      const inCircle = camsInCircles.includes(cam.id);
+      const isOverridden = manualOverrideIds.includes(cam.id);
+      return inCircle !== isOverridden; // 유연한 조작을 위한 XOR 로직
+    }).map(c => c.id);
+
+    const combinedIds = Array.from(new Set([...finalIds, ...camsInDrawingCircle]));
+    setSelectedCctvIds(combinedIds);
+  }, [circles, manualOverrideIds, cameras, getCamerasInCircles, setSelectedCctvIds, camsInDrawingCircle]);
+
+  /**
+   * 클릭 상호작용: 클릭 시 시작, 다시 클릭 시 종료
+   */
+  const handleClick = (e: React.MouseEvent) => {
+    if (!isDrawingMode || isSearching || !mapRef.current || !imgDims) return;
     const rect = mapRef.current.getBoundingClientRect();
-    const x = e.clientX - rect.left - rect.width / 2;
-    const y = e.clientY - rect.top - rect.height / 2;
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const pos = pixelToPos(x, y);
 
-    if (isDrawingMode) {
-      setDrawingCircle({ center: { x, y }, radius: 0 });
+    if (!isDrawing) {
+      // 그리기 시작: 단일 구역 정책에 따라 기존 구역 초기화
+      clearCircles();
+      setIsDrawing(true);
+      setDrawingStart(pos);
+      setCurrentMouse(pos);
     } else {
-      setIsDragging(true);
-      setDragStart({ x: e.clientX - offset.x, y: e.clientY - offset.y });
+      // 그리기 완료: 최종 반지름 계산 및 구역 고정
+      const imageRatio = imgDims.w / imgDims.h;
+      const dx = (pos.x - drawingStart!.x) * imageRatio;
+      const dy = pos.y - drawingStart!.y;
+      const radius = Math.sqrt(dx * dx + dy * dy);
+
+      if (radius > 0.5) {
+        addCircle({
+          id: `circle-${Date.now()}`,
+          center: { lat: drawingStart!.y, lng: drawingStart!.x },
+          radius: radius,
+        });
+      }
+      setIsDrawing(false);
+      setDrawingStart(null);
+      setCurrentMouse(null);
     }
   };
 
   const handleMouseMove = (e: React.MouseEvent) => {
-    if (!mapRef.current) return;
-
+    if (!isDrawing || !mapRef.current) return;
     const rect = mapRef.current.getBoundingClientRect();
-    const x = e.clientX - rect.left - rect.width / 2;
-    const y = e.clientY - rect.top - rect.height / 2;
-
-    if (drawingCircle) {
-      const radius = calculateDistance(drawingCircle.center, { x, y });
-      setDrawingCircle({ ...drawingCircle, radius });
-    } else if (isDragging) {
-      setOffset({
-        x: e.clientX - dragStart.x,
-        y: e.clientY - dragStart.y,
-      });
-    }
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    setCurrentMouse(pixelToPos(x, y));
   };
 
-  const handleMouseUp = () => {
-    if (drawingCircle && drawingCircle.radius > 10) {
-      const centerLatLng = pixelToLatLng(
-        drawingCircle.center.x,
-        drawingCircle.center.y
-      );
-      const radiusInMeters =
-        (drawingCircle.radius * 100) / Math.pow(2, zoom - 10);
-
-      addCircle({
-        id: `circle-${Date.now()}`,
-        center: centerLatLng,
-        radius: Math.round(radiusInMeters),
-      });
-    }
-    setDrawingCircle(null);
-    setIsDragging(false);
-  };
-
-  const handleWheel = (e: React.WheelEvent) => {
-    e.preventDefault();
-    const delta = e.deltaY > 0 ? -1 : 1;
-    setZoom((z) => Math.max(10, Math.min(20, z + delta)));
-  };
-
-  const handleZoomIn = () => setZoom((z) => Math.min(20, z + 1));
-  const handleZoomOut = () => setZoom((z) => Math.max(10, z - 1));
-  const handleReset = () => {
-    setZoom(15);
-    setOffset({ x: 0, y: 0 });
+  const handleMarkerClick = (e: React.MouseEvent, id: string) => {
+    e.stopPropagation();
+    if (isDrawingMode) return;
+    toggleManualOverride(id); // 원 범위와 상관없이 개별 선택/해제 토글
   };
 
   return (
-    <div
-      ref={mapRef}
-      className={cn(
-        "relative w-full h-full overflow-hidden bg-[#1a1e24] select-none",
-        isDrawingMode && "cursor-crosshair",
-        className
-      )}
-      onMouseDown={handleMouseDown}
-      onMouseMove={handleMouseMove}
-      onMouseUp={handleMouseUp}
-      onMouseLeave={handleMouseUp}
-      onWheel={handleWheel}
-      role="application"
-      aria-label="지도 뷰어"
-    >
-      {/* Real map background */}
+    <div className={cn("relative w-full h-full flex items-center justify-center bg-[#020408]", className)}>
       <div
-        className="absolute inset-0"
-        style={{
-          backgroundImage: `url('/map-background.png')`,
-          backgroundSize: `${100 * (zoom / 15)}%`,
-          backgroundPosition: `calc(50% + ${offset.x}px) calc(50% + ${offset.y}px)`,
-          backgroundRepeat: "no-repeat",
-        }}
-      />
-
-      {/* Selection circles */}
-      {circles.map((circle) => {
-        const pixel = latLngToPixel(circle.center.lat, circle.center.lng);
-        const radiusInPixels = (circle.radius / 100) * Math.pow(2, zoom - 10);
-        return (
-          <div
-            key={circle.id}
-            className="absolute rounded-full border-2 border-primary bg-primary/20 pointer-events-auto cursor-pointer"
-            style={{
-              left: `calc(50% + ${pixel.x}px)`,
-              top: `calc(50% + ${pixel.y}px)`,
-              width: radiusInPixels * 2,
-              height: radiusInPixels * 2,
-              transform: "translate(-50%, -50%)",
-            }}
-            onClick={(e) => {
-              e.stopPropagation();
-              if (!isDrawingMode) {
-                removeCircle(circle.id);
-              }
-            }}
-            title={`반지름: ${circle.radius}m (클릭하여 삭제)`}
-          >
-            <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1 px-2 py-1 bg-card rounded text-xs whitespace-nowrap">
-              {circle.radius}m
-            </div>
-          </div>
-        );
-      })}
-
-      {/* Drawing circle preview */}
-      {drawingCircle && (
-        <div
-          className="absolute rounded-full border-2 border-primary/60 bg-primary/10 pointer-events-none"
-          style={{
-            left: `calc(50% + ${drawingCircle.center.x}px)`,
-            top: `calc(50% + ${drawingCircle.center.y}px)`,
-            width: drawingCircle.radius * 2,
-            height: drawingCircle.radius * 2,
-            transform: "translate(-50%, -50%)",
-          }}
+        ref={mapRef}
+        className={cn(
+          "relative w-full h-full overflow-hidden select-none",
+          isDrawingMode && "cursor-crosshair"
+        )}
+        onClick={handleClick}
+        onMouseMove={handleMouseMove}
+      >
+        <Image
+          src="/map-background.png"
+          alt="Map Background"
+          fill
+          className="object-cover opacity-90 transition-opacity duration-1000"
+          priority
+          onLoadingComplete={(img) => setImgDims({ w: img.naturalWidth, h: img.naturalHeight })}
         />
-      )}
 
-      {/* CCTV Markers */}
-      {DEMO_CAMERAS.map((camera) => {
-        const pixel = latLngToPixel(camera.lat, camera.lng);
-        const isSelected = selectedCctvIds.includes(camera.id);
+        {/* 확정된 탐색 구역 표시 */}
+        {imgDims && circles.map((circle) => {
+          const center = posToPixel(circle.center.lng, circle.center.lat);
+          const transform = getCoverTransform();
+          const radiusPx = (circle.radius / 100) * (transform?.scale ?? 1) * imgDims.h;
 
-        return (
-          <div
-            key={camera.id}
-            className={cn(
-              "absolute flex flex-col items-center cursor-pointer transition-all duration-200 hover:z-10",
-              isSelected && "z-10"
-            )}
-            style={{
-              left: `calc(50% + ${pixel.x}px)`,
-              top: `calc(50% + ${pixel.y}px)`,
-              transform: "translate(-50%, -100%)",
-            }}
-            onClick={(e) => {
-              e.stopPropagation();
-            }}
-            role="button"
-            aria-label={`CCTV ${camera.name}, 상태: ${camera.status === "online" ? "온라인" : "오프라인"}`}
-            tabIndex={0}
-          >
-            {/* Marker pin */}
+          return (
             <div
-              className={cn(
-                "relative w-8 h-10 flex items-start justify-center",
-                isSelected && "scale-125"
-              )}
+              key={circle.id}
+              className="absolute rounded-full border-2 border-orange-500 bg-orange-500/10 pointer-events-none group shadow-[0_0_30px_rgba(249,115,22,0.1)] ring-1 ring-orange-500/20"
+              style={{
+                left: `${center.x}px`,
+                top: `${center.y}px`,
+                width: radiusPx * 2,
+                height: radiusPx * 2,
+                transform: "translate(-50%, -50%)",
+              }}
             >
-              <svg viewBox="0 0 24 32" className="w-full h-full">
-                <path
-                  d="M12 0C5.4 0 0 5.4 0 12c0 9 12 20 12 20s12-11 12-20c0-6.6-5.4-12-12-12z"
-                  fill={isSelected ? "#5A6CFF" : "#3a4252"}
-                  stroke={isSelected ? "#fff" : "#5A6CFF"}
-                  strokeWidth="1.5"
-                />
-                <circle cx="12" cy="11" r="5" fill="#1a1e24" />
-                {/* Status indicator */}
-                <circle
-                  cx="12"
-                  cy="11"
-                  r="3"
-                  fill={camera.status === "online" ? "#22c55e" : "#ef4444"}
-                />
-              </svg>
+              <button
+                className="absolute -top-4 -right-4 bg-red-500 hover:bg-red-600 text-white p-2 rounded-full opacity-0 group-hover:opacity-100 transition-all pointer-events-auto shadow-2xl z-40 hover:scale-110 active:scale-90"
+                onClick={(e) => { e.stopPropagation(); removeCircle(circle.id); }}
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
             </div>
-            {/* Label */}
+          );
+        })}
+
+        {/* 그리기 중인 영역 미리보기 */}
+        {isDrawing && drawingStart && currentMouse && (
+          (() => {
+            const center = posToPixel(drawingStart.x, drawingStart.y);
+            const mouse = posToPixel(currentMouse.x, currentMouse.y);
+            const dx = mouse.x - center.x;
+            const dy = mouse.y - center.y;
+            const radius = Math.sqrt(dx * dx + dy * dy);
+
+            return (
+              <div
+                className="absolute rounded-full border-2 border-orange-400 bg-orange-400/20 pointer-events-none shadow-[0_0_50px_rgba(249,115,22,0.3)] animate-pulse"
+                style={{
+                  left: `${center.x}px`,
+                  top: `${center.y}px`,
+                  width: radius * 2,
+                  height: radius * 2,
+                  transform: "translate(-50%, -50%)",
+                }}
+              />
+            );
+          })()
+        )}
+
+        {/* CCTV 마커 레이어 */}
+        {imgDims && cameras.map((camera) => {
+          const pixel = posToPixel(camera.x_pos ?? 0, camera.y_pos ?? 0);
+          const isSelected = selectedCctvIds.includes(camera.id);
+          const isOverridden = manualOverrideIds.includes(camera.id);
+          const isActive = camera.is_active !== false;
+
+          return (
             <div
+              key={camera.id}
               className={cn(
-                "mt-1 px-2 py-0.5 rounded text-xs font-medium whitespace-nowrap",
-                isSelected
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-card/90 text-card-foreground"
+                "absolute flex flex-col items-center cursor-pointer transition-all duration-300 group",
+                isSelected ? "z-20 scale-125" : "z-10 hover:scale-110",
+                !isActive && "opacity-60 grayscale-[0.5]"
               )}
+              style={{
+                left: `${pixel.x}px`,
+                top: `${pixel.y}px`,
+                transform: "translate(-50%, -100%)",
+              }}
+              onClick={(e) => handleMarkerClick(e, camera.id)}
             >
-              {camera.name}
+              <div className={cn(
+                "relative p-2 rounded-full border-2 shadow-2xl transition-all",
+                isSelected
+                  ? "bg-orange-500 border-white ring-4 ring-orange-500/40 shadow-orange-500/60"
+                  : isActive
+                    ? "bg-slate-900 border-blue-500/40 group-hover:border-white shadow-blue-500/10"
+                    : "bg-slate-800 border-slate-600 shadow-none"
+              )}>
+                <MapPin className={cn(
+                  "w-4 h-4",
+                  isSelected ? "text-white fill-white" : isActive ? "text-blue-400" : "text-slate-500"
+                )} />
+                {isOverridden && (
+                  <div className="absolute -top-1 -right-1 w-3 h-3 bg-white rounded-full border-2 border-orange-600 shadow-sm animate-bounce" />
+                )}
+              </div>
+              <div className="absolute top-full mt-2 px-2 py-1 bg-slate-900/90 backdrop-blur-md rounded border border-white/10 text-[9px] font-black text-white opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap shadow-2xl tracking-tighter flex flex-col items-center gap-0.5">
+                <span>{camera.name}</span>
+                {!isActive && <span className="text-[7px] text-red-400 uppercase tracking-tighter">● Disabled</span>}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* 안내 UI (HUD) */}
+      <div className="absolute top-10 left-10 pointer-events-none space-y-2">
+        <div className="bg-black/60 backdrop-blur-3xl px-4 py-2 rounded-2xl border border-white/5 flex items-center gap-3">
+          <Target className="w-4 h-4 text-orange-500" />
+          <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Active Search View</span>
+        </div>
+      </div>
+
+      <div className="absolute bottom-10 right-10 flex flex-col items-end gap-4 pointer-events-none select-none">
+        {isDrawingMode && (
+          <div className="px-8 py-4 bg-orange-600 text-white rounded-3xl shadow-[0_20px_50px_rgba(234,88,12,0.4)] flex items-center gap-4 animate-in fade-in slide-in-from-bottom-4 duration-500">
+            <div className="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center">
+              <MousePointer2 className="w-5 h-5 fill-current" />
+            </div>
+            <div className="flex flex-col">
+              <span className="text-[10px] font-bold opacity-70 uppercase tracking-wider">Drawing Mode</span>
+              <span className="text-sm font-black uppercase tracking-tight">
+                {isDrawing ? "클릭하여 구역 확정" : "클릭하여 새 구역 시작"}
+              </span>
             </div>
           </div>
-        );
-      })}
-
-      {/* Map controls */}
-      <div className="absolute top-4 right-4 flex flex-col gap-2">
-        <Button
-          variant="secondary"
-          size="icon"
-          onClick={handleZoomIn}
-          aria-label="확대"
-        >
-          <ZoomIn className="w-4 h-4" />
-        </Button>
-        <Button
-          variant="secondary"
-          size="icon"
-          onClick={handleZoomOut}
-          aria-label="축소"
-        >
-          <ZoomOut className="w-4 h-4" />
-        </Button>
-        <Button
-          variant="secondary"
-          size="icon"
-          onClick={handleReset}
-          aria-label="초기화"
-        >
-          <RotateCcw className="w-4 h-4" />
-        </Button>
-        <Button variant="secondary" size="icon" aria-label="레이어">
-          <Layers className="w-4 h-4" />
-        </Button>
+        )}
       </div>
-
-      {/* Zoom indicator */}
-      <div className="absolute bottom-4 right-4 px-3 py-1.5 bg-card/90 rounded text-sm">
-        확대: {zoom}x
-      </div>
-
-      {/* Drawing mode indicator */}
-      {isDrawingMode && (
-        <div className="absolute top-4 left-1/2 -translate-x-1/2 px-4 py-2 bg-primary text-primary-foreground rounded-full text-sm font-medium animate-pulse">
-          구역 선택 모드: 클릭 후 드래그하여 원을 그리세요
-        </div>
-      )}
     </div>
   );
 }
