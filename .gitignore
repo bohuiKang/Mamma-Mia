@@ -144,3 +144,6 @@ node_modules/
 ### Certificates ###
 *.pem
 *.key
+
+### folder-dataset ###
+data/
