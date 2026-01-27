@@ -1,28 +1,38 @@
 from ultralytics import YOLO
 import torch
+from sqlalchemy import select, func
+from sqlalchemy.orm import Session
+from typing import List
 
+from datetime import datetime
 import numpy as np
 import json, base64, pickle
+from ORM import SessionLocal, GradientPool
 
-def load_grads_from_json(json_path):
+def get_gradients_by_version_and_time(db, version, target_time):
     """
-    Base64로 인코딩된 JSON 파일을 읽어서 원래의 gradient 리스트로 복원합니다.
+    특정 버전과 정확한 생성 시간을 가진 그라디언트 리스트를 반환합니다.
     """
-    with open(json_path, "r", encoding="utf-8") as f:
-        data = json.load(f)
+    # 1. 쿼리 생성
+    stmt = (
+        select(GradientPool)
+        .where(GradientPool.base_version == version)
+        .where(func.date(GradientPool.base_created_at) == target_time.date())
+    )
     
-    # 1. Base64 문자열 추출
-    encoded_grads = data["grads"]
-    edge_id = data["edge_id"]
-    n_samples = data["n_samples"]
+    # 2. 실행 및 결과 반환
+    result = db.execute(stmt)
+    return result.scalars().all()
+
+
+def restore_grads_from_object(grad_pool_obj):
+    grads_binary = grad_pool_obj.grad_binary
+    n_samples = grad_pool_obj.n_samples
     
-    # 2. Base64 문자열 -> 바이너리(Bytes) 디코딩
-    grads_binary = base64.b64decode(encoded_grads)
-    
-    # 3. 바이너리 -> 원래의 파이썬 객체(List of numpy arrays)로 변환
+    # 2. 바이너리(Bytes) -> 원래의 파이썬 객체(List of numpy arrays)로 변환
+    # DB에서 가져온 데이터가 이미 bytes 타입이면 바로 loads 가능
     restored_grads = pickle.loads(grads_binary)
     
-    print(f"[{edge_id}]로부터 {n_samples}개의 샘플에 대한 Gradient를 복원했습니다.")
     return restored_grads, n_samples
 
 
@@ -76,12 +86,19 @@ def update_server_model(model, final_grads, lr=0.01):
 
 
 if __name__ == "__main__":
-    file_path = "../grad_example_b64.json"
-    grads, samples = load_grads_from_json(file_path)
-    grad_2, samples_2 = grads, 100
-    final_grads = aggregate_grads_pure_sum([grads, grad_2], samples+samples_2)
+    db = SessionLocal()
+    data = get_gradients_by_version_and_time(db, version='v1.0.0', target_time=datetime(2026, 1, 22))
+    grads = []
+    sample_sum = 0
+    for item in data:
+        restored_grads, n_samples = restore_grads_from_object(item)
+        grads.append(restored_grads)
+        sample_sum += n_samples
+    final_grads = aggregate_grads_pure_sum(grads, sample_sum)
 
     model = YOLO("yolov8n.pt")
     update_server_model(model.model, final_grads, lr=0.01)
     model.save("updated_model.pt")
+    
+
 
