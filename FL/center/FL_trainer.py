@@ -7,22 +7,20 @@ from typing import List
 from datetime import datetime
 import numpy as np
 import json, base64, pickle
-from ORM import SessionLocal, GradientPool
+from sqlmodel import select, func
+from ORM_model import GradientPool, get_session
 
-def get_gradients_by_version_and_time(db, version, target_time):
+def get_gradients_by_version_and_time(session, version, target_time):
     """
     특정 버전과 정확한 생성 시간을 가진 그라디언트 리스트를 반환합니다.
     """
     # 1. 쿼리 생성
-    stmt = (
-        select(GradientPool)
-        .where(GradientPool.base_version == version)
-        .where(func.date(GradientPool.base_created_at) == target_time.date())
+    statement = select(GradientPool).where(
+        GradientPool.base_version == version,
+        func.date(GradientPool.base_created_at) == target_time.date()
     )
-    
-    # 2. 실행 및 결과 반환
-    result = db.execute(stmt)
-    return result.scalars().all()
+    results = session.exec(statement).all()
+    return results
 
 
 def restore_grads_from_object(grad_pool_obj):
@@ -86,8 +84,9 @@ def update_server_model(model, final_grads, lr=0.01):
 
 
 def train(version='v1.0.0', target_time=datetime(2026, 1, 22), model_path="yolov8n.pt"):
-    db = SessionLocal()
-    data = get_gradients_by_version_and_time(db, version='v1.0.0', target_time=datetime(2026, 1, 22))
+    db = get_session()
+    session = next(db)
+    data = get_gradients_by_version_and_time(session, version=version, target_time=target_time)
     grads = []
     sample_sum = 0
     for item in data:
@@ -95,7 +94,6 @@ def train(version='v1.0.0', target_time=datetime(2026, 1, 22), model_path="yolov
         grads.append(restored_grads)
         sample_sum += n_samples
     final_grads = aggregate_grads_pure_sum(grads, sample_sum)
-
     model = YOLO(model_path)
     update_server_model(model.model, final_grads, lr=0.01)
     model.save("global_models/updated_model.pt")
