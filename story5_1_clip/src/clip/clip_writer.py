@@ -31,6 +31,8 @@ class ClipMeta:
     event_id: str
     track_id: int
 
+
+    camera_id: str
     # pipeline time (wall-clock epoch ms) - informational
     start_ts_ms: int
     end_ts_ms: int
@@ -164,10 +166,22 @@ class EventClipSession:
             self.meta.source_window_end_pos_frames = int(self._last_pos_frames)
 
         if self.cfg.save_meta:
-            with open(self.meta_path, "w", encoding="utf-8") as f:
-                json.dump(asdict(self.meta), f, ensure_ascii=False, indent=2)
 
 
+              meta = asdict(self.meta)
+
+              # SSOT(v1): require camera_id (no fallback)
+              if not meta.get("camera_id"):
+                  raise ValueError("meta.json missing required field: camera_id")
+
+              # SSOT(v1): event vs clip time range (pre/post included in clip)
+              meta["event_start_ts_ms"] = int(meta["start_ts_ms"])
+              meta["event_end_ts_ms"] = int(meta["end_ts_ms"])
+              meta["clip_start_ts_ms"] = int(meta["start_ts_ms"]) - int(meta.get("pre_ms", 0))
+              meta["clip_end_ts_ms"] = int(meta["end_ts_ms"]) + int(meta.get("post_ms", 0))
+
+              with open(self.meta_path, "w", encoding="utf-8") as f:
+                  json.dump(meta, f, ensure_ascii=False, indent=2)
 class EventClipWriter:
     def __init__(self, cfg: ClipConfig):
         self.cfg = cfg
