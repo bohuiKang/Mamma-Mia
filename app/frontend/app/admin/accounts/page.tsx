@@ -31,6 +31,7 @@ type User = {
     username: string;
     roles: string[];
     status: 'active' | 'inactive';
+    is_active: boolean;
     created_at: string;
 };
 
@@ -50,8 +51,13 @@ export default function AccountManagementPage() {
     const fetchUsers = useCallback(async () => {
         try {
             setLoading(true);
-            const response = await api.get("/api/v1/admin/users");
-            setUsers(response.items || response);
+            const response: any = await api.get("/api/v1/admin/users");
+            // Map the API response to include the 'status' field based on 'is_active'
+            const processedUsers = (response.items || response).map((user: any) => ({
+                ...user,
+                status: user.is_active ? 'active' : 'inactive'
+            }));
+            setUsers(processedUsers);
             setError(null);
         } catch (err) {
             setError("사용자 목록을 불러오는 데 실패했습니다.");
@@ -107,7 +113,7 @@ export default function AccountManagementPage() {
     const handleToggleStatus = async (user: User) => {
         const newStatus = user.status === 'active' ? 'inactive' : 'active';
         try {
-            await api.patch(`/api/v1/admin/users/${user.id}`, { status: newStatus });
+            await api.patch(`/api/v1/admin/users/${user.id}`, { is_active: (newStatus === 'active') });
             toast({
                 title: "성공",
                 description: `사용자 '${user.username}'의 상태를 ${newStatus === 'active' ? '활성' : '비활성'}으로 변경했습니다.`

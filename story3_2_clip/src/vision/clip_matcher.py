@@ -84,3 +84,35 @@ class ClipMatcher:
         scores = self.score(image, texts)
         best_i = max(range(len(scores)), key=lambda i: scores[i])
         return best_i, scores[best_i]
+
+@dataclass
+class ClipConfig:
+    model_name: str = "ViT-B-32"
+    pretrained: str = "laion2b_s34b_b79k"
+    device: str = "cuda"
+    fp16: bool = True
+
+    @staticmethod
+    def normalize_device(device: str) -> str:
+        d = (device or "").strip().lower()
+        if d in ("", "auto"):
+            return "cuda"
+        if d in ("gpu", "cuda", "cuda:0"):
+            return "cuda"
+        if d.startswith("cuda:"):
+            # e.g. cuda:1
+            return d
+        if d in ("cpu",):
+            return "cpu"
+        # 마지막 방어: torch.device가 받을 수 있는 문자열이면 그대로 둠
+        return d
+
+class ClipMatcher:
+    def __init__(self, cfg: ClipConfig):
+        self.cfg = cfg
+
+        dev = ClipConfig.normalize_device(cfg.device)
+        if not torch.cuda.is_available():
+            dev = "cpu"
+        self.device = torch.device(dev)
+        self.cfg.device = dev

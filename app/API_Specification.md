@@ -28,12 +28,12 @@
 
 | Method | Endpoint | 설명 | 요청(Body) | 응답(성공) |
 | :--- | :--- | :--- | :--- | :--- |
-| `GET` | `/` | 전체 사용자 목록 조회. 페이지네이션, 검색, 필터링 지원. | `(Query Params)` | `{"items": [...], "total": ...}` |
-| `POST` | `/` | 새로운 사용자 생성. | `{"username": "..", "password": "..", "roles": ["..."]}` | `{"id": ..., "username": ..., ...}` |
-| `GET` | `/{user_id}` | 특정 사용자의 상세 정보 조회. | - | `{"id": ..., "username": ..., ...}` |
-| `PATCH` | `/{user_id}` | 사용자 정보 수정 (상태, 권한 등). | `{"status": "inactive"}` 또는 `{"roles": ["..."]}` | `{"id": ..., "status": "inactive", ...}` |
-| `DELETE`| `/{user_id}` | 특정 사용자 삭제. | - | `{"detail": "User deleted"}` |
-| `POST` | `/{user_id}/reset-password` | 사용자의 비밀번호를 초기화하고 임시 비밀번호를 반환. | - | `{"new_password": "..."}` |
+| `GET` | `/` | 전체 사용자 목록 조회 (Pagination 지원) | `(Query Params)` | `{"items": [...], "total": ...}` |
+| `POST` | `/` | 새로운 사용자 생성 | `{"username": "..", "password": "..", "roles": ["..."]}` | `{"id": ..., "username": ..., ...}` |
+| `GET` | `/{user_id}` | 특정 사용자의 상세 정보 조회 | - | `{"id": ..., "username": ..., ...}` |
+| `PATCH` | `/{user_id}` | 사용자 정보 수정 (권한, 활성 상태 등) | `{"is_active": false}` 또는 `{"roles": ["..."]}` | `{"id": ..., "is_active": false, ...}` |
+| `DELETE`| `/{user_id}` | 특정 사용자 삭제 | - | `{"detail": "User deleted"}` |
+| `POST` | `/{user_id}/reset-password` | 사용자의 비밀번호 초기화 및 임시 비밀번호 반환 | - | `{"new_password": "..."}` |
 
 <br>
 
@@ -51,7 +51,7 @@ CCTV 장치 등록, 수정, 삭제 및 위치 정보를 관리합니다.
 | `PUT` | `/{db_id}` | CCTV 정보 수정 | 필요 | `{CCTVUpdate}` | `{CCTVRead}` |
 | `DELETE`| `/{db_id}` | 특정 CCTV 삭제 | 필요 | - | `{"message": "..."}` |
 
-**CCTV 모델 (JSON Example):**
+**CCTV 모델 (JSON Example - Response):**
 ```json
 {
   "cctv_id": "CAM-001",
@@ -61,7 +61,7 @@ CCTV 장치 등록, 수정, 삭제 및 위치 정보를 관리합니다.
   "x_pos": 45.2,
   "y_pos": 67.8,
   "is_active": true,
-  "status": "online"
+  "status": "online" // is_active에 따라 자동 생성 (online/offline)
 }
 ```
 

@@ -136,10 +136,10 @@ def init_db(db_path: str):
 class Config:
     device: str = "/dev/video0"
     cam_id: str = "cam01"
-    root_dir: str = "/mnt/ssd/cam01"
+    root_dir: str = "/mnt/cctv/cam01"
 
-    width: int = 1920
-    height: int = 1080
+    width: int = 1280 # 1920
+    height: int = 720 # 1080
     fps: int = 15
 
     segment_seconds: int = 300      # 5분
@@ -150,7 +150,7 @@ class Config:
     min_free_gb: float = 5.0
 
     mode: str = "auto"              # auto|h264|mjpeg|raw
-    bitrate_kbps: int = 3000
+    bitrate_kbps: int = 1500 # 3000
 
     retention_check_interval_sec: int = 600
     disk_check_interval_sec: int = 60
@@ -703,20 +703,20 @@ def build_parser():
     r = sub.add_parser("record", help="녹화 시작")
     r.add_argument("--device", default="/dev/video0")
     r.add_argument("--cam-id", default="cam01")
-    r.add_argument("--root", default="/mnt/ssd/cam01")
-    r.add_argument("--width", type=int, default=1920)
-    r.add_argument("--height", type=int, default=1080)
+    r.add_argument("--root", default="/mnt/cctv/cam01")
+    r.add_argument("--width", type=int, default=1280) # 1920
+    r.add_argument("--height", type=int, default=720) # 1080
     r.add_argument("--fps", type=int, default=15)
     r.add_argument("--segment-seconds", type=int, default=300)
     r.add_argument("--retention-days", type=int, default=7)
     r.add_argument("--min-free-percent", type=float, default=10.0)
     r.add_argument("--min-free-gb", type=float, default=5.0)
     r.add_argument("--mode", default="auto")  # auto|h264|mjpeg|raw
-    r.add_argument("--bitrate-kbps", type=int, default=3000)
+    r.add_argument("--bitrate-kbps", type=int, default=1500) # 3000
 
     # extract
     e = sub.add_parser("extract", help="시간 범위로 클립 추출")
-    e.add_argument("--root", default="/mnt/ssd/cam01", help="metadata.sqlite3가 있는 루트")
+    e.add_argument("--root", default="/mnt/cctv/cam01", help="metadata.sqlite3가 있는 루트")
     e.add_argument("--cam-id", default="cam01")
     e.add_argument("--start", required=True, help="ISO(권장) 또는 epoch ms")
     e.add_argument("--end", required=True, help="ISO(권장) 또는 epoch ms")

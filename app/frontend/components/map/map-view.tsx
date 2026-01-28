@@ -150,7 +150,7 @@ export function MapView({ className }: MapViewProps) {
   }, [circles, manualOverrideIds, cameras, getCamerasInCircles, setSelectedCctvIds, camsInDrawingCircle]);
 
   /**
-   * 클릭 상호작용: 클릭 시 시작, 다시 클릭 시 종료
+   * 클릭 상호작용: 첫 클릭 시 구역 시작, 두 번째 클릭 시 구역 확정 (Two-Click 방식)
    */
   const handleClick = (e: React.MouseEvent) => {
     if (!isDrawingMode || isSearching || !mapRef.current || !imgDims) return;
@@ -160,13 +160,13 @@ export function MapView({ className }: MapViewProps) {
     const pos = pixelToPos(x, y);
 
     if (!isDrawing) {
-      // 그리기 시작: 단일 구역 정책에 따라 기존 구역 초기화
+      // 그리기 시작: 기존 구역 초기화 및 시작점 설정
       clearCircles();
       setIsDrawing(true);
       setDrawingStart(pos);
       setCurrentMouse(pos);
     } else {
-      // 그리기 완료: 최종 반지름 계산 및 구역 고정
+      // 그리기 완료 (두 번째 클릭): 반지름 계산 및 구역 고정
       const imageRatio = imgDims.w / imgDims.h;
       const dx = (pos.x - drawingStart!.x) * imageRatio;
       const dy = pos.y - drawingStart!.y;
@@ -186,7 +186,7 @@ export function MapView({ className }: MapViewProps) {
   };
 
   const handleMouseMove = (e: React.MouseEvent) => {
-    if (!isDrawing || !mapRef.current) return;
+    if (!isDrawing || !mapRef.current || isSearching) return;
     const rect = mapRef.current.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
@@ -195,8 +195,8 @@ export function MapView({ className }: MapViewProps) {
 
   const handleMarkerClick = (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
-    if (isDrawingMode) return;
-    toggleManualOverride(id); // 원 범위와 상관없이 개별 선택/해제 토글
+    if (isDrawingMode || isSearching) return;
+    toggleManualOverride(id);
   };
 
   return (
@@ -205,7 +205,7 @@ export function MapView({ className }: MapViewProps) {
         ref={mapRef}
         className={cn(
           "relative w-full h-full overflow-hidden select-none",
-          isDrawingMode && "cursor-crosshair"
+          isDrawingMode && !isSearching && "cursor-crosshair"
         )}
         onClick={handleClick}
         onMouseMove={handleMouseMove}
@@ -284,7 +284,8 @@ export function MapView({ className }: MapViewProps) {
               className={cn(
                 "absolute flex flex-col items-center cursor-pointer transition-all duration-300 group",
                 isSelected ? "z-20 scale-125" : "z-10 hover:scale-110",
-                !isActive && "opacity-60 grayscale-[0.5]"
+                !isActive && "opacity-60 grayscale-[0.5]",
+                isDrawingMode && "pointer-events-none"
               )}
               style={{
                 left: `${pixel.x}px`,

@@ -1,17 +1,20 @@
 from fastapi import APIRouter, Depends
 from sqlmodel import Session, select
+from typing import List
+
 from database import get_session
 from models import AuditLog
+from schemas import AuditLogRead
 from dependencies import role_required
-from typing import List
 
 router = APIRouter()
 
-@router.get("/", response_model=List[AuditLog])
-def get_audit_logs(
+@router.get("/", response_model=List[AuditLogRead])
+async def get_audit_logs(
     db: Session = Depends(get_session),
-    current_user = Depends(role_required(["admin"]))
+    # Admin role required for viewing logs
+    _ = Depends(role_required(["admin"]))
 ):
+    # Retrieve all logs, ordered by newest first
     statement = select(AuditLog).order_by(AuditLog.created_at.desc())
-    logs = db.exec(statement).all()
-    return logs
+    return db.exec(statement).all()
