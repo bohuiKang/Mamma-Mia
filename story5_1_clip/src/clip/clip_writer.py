@@ -76,6 +76,14 @@ class ClipMeta:
     text_hit: int = 0
     text_passed: bool = False
 
+    # SSOT meta v1
+    schema_version: str = "v1"
+    camera_id: str = "cam-unknown"
+    event_start_ts_ms: int = -1
+    event_end_ts_ms: int = -1
+    clip_start_ts_ms: int = -1
+    clip_end_ts_ms: int = -1
+
 
 @dataclass
 class ClipConfig:
@@ -164,6 +172,24 @@ class EventClipSession:
             self.meta.source_window_start_pos_frames = int(self._first_pos_frames)
         if self._last_pos_frames is not None:
             self.meta.source_window_end_pos_frames = int(self._last_pos_frames)
+
+        # --- SSOT meta v1 finalize (derived from legacy fields) ---
+        self.meta.schema_version = "v1"
+        if not getattr(self.meta, "camera_id", None):
+            self.meta.camera_id = "cam-unknown"
+
+        # event range
+        if getattr(self.meta, "event_start_ts_ms", -1) < 0:
+            self.meta.event_start_ts_ms = int(self.meta.start_ts_ms)
+        if getattr(self.meta, "event_end_ts_ms", -1) < 0:
+            self.meta.event_end_ts_ms = int(self.meta.end_ts_ms)
+
+        # clip(window) range (rebuild key)
+        if getattr(self.meta, "clip_start_ts_ms", -1) < 0:
+            self.meta.clip_start_ts_ms = int(self.meta.source_window_start_msec)
+        if getattr(self.meta, "clip_end_ts_ms", -1) < 0:
+            self.meta.clip_end_ts_ms = int(self.meta.source_window_end_msec)
+        # --- end v1 finalize ---
 
         if self.cfg.save_meta:
 
