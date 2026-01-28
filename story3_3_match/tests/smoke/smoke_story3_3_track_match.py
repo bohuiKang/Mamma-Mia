@@ -72,7 +72,9 @@ def main():
     query = "a person"
     txt_feat = clip.encode_text([query])  # 캐시
 
-    scorer = TrackTextScorer(alpha=0.6, thr_raw=0.20, thr_ema=0.22, hit_N=2, top_k=3, gc_seconds=2.0)
+    scorer = TrackTextScorer(
+        gc_seconds=2.0,
+    )
 
     print("[smoke 3-3] start")
     n = 0

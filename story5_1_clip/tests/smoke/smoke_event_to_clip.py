@@ -17,13 +17,22 @@ from story3_3_match.src.match.track_text_scorer import TrackTextScorer
 from story5_1_clip.src.clip.ring_buffer import RingBuffer, FrameItem
 from story5_1_clip.src.clip.clip_writer import ClipConfig, ClipMeta, EventClipWriter
 
+
 def _get_native_fps(uri: str) -> float:
     cap = cv2.VideoCapture(uri)
     fps = float(cap.get(cv2.CAP_PROP_FPS) or 0.0)
     cap.release()
     return fps if fps > 0 else 30.0
 
-def _crop_bgr(frame_bgr: "np.ndarray", x1: float, y1: float, x2: float, y2: float, pad: float = 0.08) -> "np.ndarray":
+
+def _crop_bgr(
+    frame_bgr: "np.ndarray",
+    x1: float,
+    y1: float,
+    x2: float,
+    y2: float,
+    pad: float = 0.08
+) -> "np.ndarray":
     h, w = frame_bgr.shape[:2]
     bw = max(1.0, x2 - x1)
     bh = max(1.0, y2 - y1)
@@ -58,7 +67,7 @@ def main():
     ap.add_argument("--pre_ms", type=int, default=5000)
     ap.add_argument("--post_ms", type=int, default=5000)
 
-    # event selector
+    # event selector (legacy params kept for compatibility)
     ap.add_argument("--min_hits", type=int, default=5)
     ap.add_argument("--max_gap_ms", type=int, default=1200)
 
@@ -69,11 +78,12 @@ def main():
     ap.add_argument("--clip_device", default="cuda")
     ap.add_argument("--clip_fp16", action="store_true", help="use fp16 on cuda")
 
-    ap.add_argument("--alpha", type=float, default=0.6)
-    ap.add_argument("--thr_raw", type=float, default=0.20)
-    ap.add_argument("--thr_ema", type=float, default=0.22)
-    ap.add_argument("--hit_N", type=int, default=2)
-    ap.add_argument("--top_k", type=int, default=3)
+    # TrackTextScorer params (most are no longer used; kept so old commands don't break)
+    ap.add_argument("--alpha", type=float, default=0.6)      # unused
+    ap.add_argument("--thr_raw", type=float, default=0.20)   # unused
+    ap.add_argument("--thr_ema", type=float, default=0.22)   # unused
+    ap.add_argument("--hit_N", type=int, default=2)          # unused
+    ap.add_argument("--top_k", type=int, default=3)          # unused
     ap.add_argument("--gc_seconds", type=float, default=2.0)
 
     args = ap.parse_args()
@@ -84,21 +94,17 @@ def main():
     src = FrameSource(SourceConfig(uri=source_uri), ScheduleConfig(target_fps=args.fps))
     yolo = YoloRunner(YoloConfig(conf=0.25, imgsz=640, device=None))
     bt = ByteTrackSV(ByteTrackConfig(fps=args.fps))
+
+    # Event selector: legacy knobs still accepted; text_filter ON이면 match_scores 기반으로 START 판단
     sel = EventSelector(EventConfig(min_hits=args.min_hits, max_gap_ms=args.max_gap_ms))
 
-    # story 3-3: CLIP matcher + track-level smoothing
+    # story 3-3: CLIP matcher + track-level scoring
     clip = ClipMatcher(ClipModelConfig(device=args.clip_device, fp16=bool(args.clip_fp16)))
     clip.warmup()
     txt_feat = clip.encode_text([args.text])  # cache text embedding
 
-    scorer = TrackTextScorer(
-        alpha=args.alpha,
-        thr_raw=args.thr_raw,
-        thr_ema=args.thr_ema,
-        hit_N=args.hit_N,
-        top_k=args.top_k,
-        gc_seconds=args.gc_seconds,
-    )
+    # ✅ Commit 2: new TrackTextScorer signature
+    scorer = TrackTextScorer(gc_seconds=args.gc_seconds)
 
     ring = RingBuffer(keep_ms=args.pre_ms)
     writer = EventClipWriter(ClipConfig(out_dir=args.out_dir, pre_ms=args.pre_ms, post_ms=args.post_ms, fps=args.fps))
@@ -107,8 +113,7 @@ def main():
     ending: dict[str, int] = {}
     active_ids: set[str] = set()
 
-    # event_id -> source frame ids (for rebuild window computation)
-    # store start/end in SOURCE frame index space
+    # (optional) source frame ids (kept as-is)
     src_start_fid: dict[str, int] = {}
     src_end_fid: dict[str, int] = {}
 
@@ -126,7 +131,7 @@ def main():
         dets = yolo.detect_person(pkt.frame_bgr)
         tracks = bt.update(dets)
 
-        # story 3-3: update per-track CLIP scores
+        # story 3-3: per-track CLIP score update
         now_s = pkt.ts_ms / 1000.0
         for t in tracks:
             crop = _crop_bgr(pkt.frame_bgr, t.x1, t.y1, t.x2, t.y2, pad=0.08)
@@ -134,41 +139,24 @@ def main():
             scorer.update(t.track_id, raw, now_ts=now_s)
         scorer.gc(now_ts=now_s)
 
-        # optional: gate event selection by text match
+        # ✅ match_scores 전달 (text_filter ON일 때만)
+        match_scores = None
         if args.text_filter:
-            cand_ids = [t.track_id for t in tracks]
-            keep_ids = set(scorer.select_topk_matches(cand_ids))
+            match_scores = {
+                t.track_id: float(scorer.get_snapshot(t.track_id).get("match_score", 0.0))
+                for t in tracks
+            }
 
-            # debug: print why pass / fail
-            for tid in cand_ids:
+            # 디버그(원하면 유지)
+            for t in tracks:
+                tid = t.track_id
                 snap = scorer.get_snapshot(tid)
-                raw = snap.get("raw", 0.0)
-                ema = snap.get("ema", 0.0)
-                hit = snap.get("hit", 0)
+                raw = float(snap.get("raw", 0.0))
+                ms = float(snap.get("match_score", 0.0))
+                nf = int(snap.get("n_frames", 0))
+                print(f"[TEXT] ts={pkt.ts_ms} track={tid} raw={raw:.3f} match_score={ms:.3f} n_frames={nf}")
 
-                if tid in keep_ids:
-                    reason = "topk"
-                    passed = True
-                else:
-                    if ema < scorer.thr_ema:
-                        reason = "below_ema"
-                    elif raw < scorer.thr_raw:
-                        reason = "below_raw"
-                    elif hit < scorer.hit_N:
-                        reason = "low_hit"
-                    else:
-                        reason = "ranked_out"
-                    passed = False
-
-                print(
-                    f"[TEXT] ts={pkt.ts_ms} track={tid} "
-                    f"raw={raw:.3f} ema={ema:.3f} hit={hit} "
-                    f"pass={passed} ({reason})"
-                )
-
-            tracks = [t for t in tracks if t.track_id in keep_ids]
-
-        events = sel.update(pkt.ts_ms, tracks)
+        events = sel.update(pkt.ts_ms, tracks, match_scores=match_scores)
 
         # write ongoing sessions
         for eid in list(active_ids):
@@ -178,12 +166,10 @@ def main():
             if e.status == "START":
                 pre_frames = ring.snapshot()
 
-                # source frame range (event start): use first frame of pre snapshot if exists
                 if pre_frames:
                     start_fid = int(pre_frames[0].frame_id)
                 else:
                     start_fid = int(pkt.frame_id)
-
                 src_start_fid[e.event_id] = start_fid
 
                 meta = ClipMeta(
@@ -209,17 +195,33 @@ def main():
                 print(f"CLIP_START event_id={e.event_id} pre_frames={len(pre_frames)} out={args.out_dir}")
 
             elif e.status == "END":
-                # update story 3-3 stats into meta (best-effort)
+                # best-effort: attach text stats into meta (field existence depends on ClipMeta)
                 sess = writer.active.get(e.event_id)
                 if sess is not None:
                     snap = scorer.get_snapshot(e.track_id)
-                    sess.meta.text_query = args.text
-                    sess.meta.text_filter_enabled = bool(args.text_filter)
-                    sess.meta.text_raw = float(snap.get('raw', 0.0))
-                    sess.meta.text_ema = float(snap.get('ema', 0.0))
-                    sess.meta.text_hit = int(snap.get('hit', 0))
-                    if args.text_filter:
-                        sess.meta.text_passed = (e.track_id in set(scorer.select_topk_matches([e.track_id])))
+
+                    raw = float(snap.get("raw", 0.0))
+                    ms = float(snap.get("match_score", 0.0))
+                    nf = int(snap.get("n_frames", 0))
+
+                    if hasattr(sess.meta, "text_query"):
+                        sess.meta.text_query = args.text
+                    if hasattr(sess.meta, "text_filter_enabled"):
+                        sess.meta.text_filter_enabled = bool(args.text_filter)
+                    if hasattr(sess.meta, "text_raw"):
+                        sess.meta.text_raw = raw
+
+                    # legacy fields: keep them filled so existing UI/debug doesn't break
+                    if hasattr(sess.meta, "text_ema"):
+                        sess.meta.text_ema = ms
+                    if hasattr(sess.meta, "text_hit"):
+                        sess.meta.text_hit = nf
+
+                    # if new fields exist, also fill
+                    if hasattr(sess.meta, "text_match_score"):
+                        sess.meta.text_match_score = ms
+                    if hasattr(sess.meta, "text_n_frames"):
+                        sess.meta.text_n_frames = nf
 
                 ending[e.event_id] = e.end_ts_ms + args.post_ms
                 src_end_fid[e.event_id] = int(pkt.frame_id)
@@ -228,11 +230,9 @@ def main():
         # finalize if deadline passed
         for eid, dl in list(ending.items()):
             if pkt.ts_ms >= dl:
-                # end frame id (source index)
                 end_fid = int(pkt.frame_id)
                 src_end_fid[eid] = end_fid
 
-                # we already streamed frames via on_frame; just finalize
                 writer.on_end(eid, [])
 
                 active_ids.discard(eid)
@@ -249,6 +249,7 @@ def main():
         print(f"CLIP_FINALIZED event_id={eid} (flush)")
 
     print("DONE")
+
 
 if __name__ == "__main__":
     main()

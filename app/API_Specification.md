@@ -39,28 +39,57 @@
 
 ---
 
-#### 4. 데이터 조회 API
+#### 4. CCTV 관리 API (`/api/v1/cctv`)
 
-시스템의 주요 데이터를 조회합니다.
+CCTV 장치 등록, 수정, 삭제 및 위치 정보를 관리합니다.
 
-| Method | Endpoint | 설명 | 인증 | 비고 |
-| :--- | :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/audit` | 감사 로그 목록 조회 | **Admin** | |
-| `GET` | `/api/v1/cameras` | 전체 CCTV 카메라 목록 조회 | Admin/Operator | |
-| `GET` | `/api/v1/sessions` | 탐색 세션 목록 조회 | Admin/Operator | |
-| `GET` | `/api/v1/candidates/live` | 실시간으로 탐지된 후보 조회 | Admin/Operator | |
-| `GET` | `/api/v1/candidates/history`| 과거 이력에 대한 후보 조회 | Admin/Operator | |
-| `GET` | `/api/v1/candidates/<id>`| 특정 후보의 상세 정보 조회 | Admin/Operator | |
+| Method | Endpoint | 설명 | 인증 | 요청(Body) | 응답(성공) |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/` | 전체 CCTV 목록 조회 | 필요 | - | `[{CCTVRead}, ...]` |
+| `GET` | `/{db_id}` | 특정 CCTV 상세 정보 조회 | 필요 | - | `{CCTVRead}` |
+| `POST` | `/` | 새로운 CCTV 등록 | 필요 | `{CCTVCreate}` | `{CCTVRead}` |
+| `PUT` | `/{db_id}` | CCTV 정보 수정 | 필요 | `{CCTVUpdate}` | `{CCTVRead}` |
+| `DELETE`| `/{db_id}` | 특정 CCTV 삭제 | 필요 | - | `{"message": "..."}` |
+
+**CCTV 모델 (JSON Example):**
+```json
+{
+  "cctv_id": "CAM-001",
+  "name": "중앙광장 A",
+  "location_name": "북측 분수대 옆",
+  "stream_url": "rtsp://...",
+  "x_pos": 45.2,
+  "y_pos": 67.8,
+  "is_active": true,
+  "status": "online"
+}
+```
 
 <br>
 
 ---
 
-#### 5. 실시간 및 내부 API
+#### 5. 탐색 및 데이터 조회 API
+
+탐색 세션 및 실시간 탐지 데이터 조회를 위한 API입니다.
+
+| Method | Endpoint | 설명 | 인증 | 비고 |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/audit` | 감사 로그 목록 조회 | Admin | |
+| `GET` | `/api/v1/sessions` | 탐색 세션 목록 조회 | 필요 | |
+| `GET` | `/api/v1/candidates/live` | 실시간 탐지 후보 조회 | 필요 | |
+| `GET` | `/api/v1/candidates/history`| 과거 이력 후보 조회 | 필요 | |
+| `GET` | `/api/v1/candidates/{id}`| 특정 후보 상세 정보 조회 | 필요 | |
+
+<br>
+
+---
+
+#### 6. 실시간 및 내부 API
 
 | Type | Endpoint | 설명 | 인증 | 비고 |
 | :--- | :--- | :--- | :--- | :--- |
 | **WebSocket** | `/ws/alerts` | 실시간 탐지 알림 수신 | JWT | |
-| `POST`| `/search` | **자연어 검색 요청** | Admin/Operator | 내부적으로 AI 모델 연동 |
+| `POST`| `/search` | **자연어 검색 요청** | 필요 | 내부 AI 모델 연동 |
 | `POST` | `/api/v1/search/compile`| *(내부용)* 검색어 처리 | 서비스 토큰 | |
-| `POST`| `/api/v1/candidates`| *(내부용)* 후보자 데이터 수신 | 서비스 토큰 | |
+| `POST`| `/api/v1/candidates`| *(내부용)* 후보 데이터 수신 | 서비스 토큰 | |

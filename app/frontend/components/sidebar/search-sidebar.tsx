@@ -251,30 +251,82 @@ export function SearchSidebar({ isCollapsed = false, onToggleCollapse }: SearchS
 
             {circles.length > 0 && (
               <div className="space-y-3 pl-1">
-                {circles.map((circle, index) => (
-                  <div key={circle.id} className="flex items-center justify-between bg-slate-950/40 p-4 rounded-xl border border-white/5">
+                {circles.map((circle) => (
+                  <div key={circle.id} className="flex items-center justify-between bg-orange-500/10 p-4 rounded-xl border border-orange-500/20">
                     <div className="flex items-center gap-3">
-                      <div className="w-2 h-2 bg-blue-500 rounded-full"></div>
-                      <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Area {index + 1}</span>
+                      <div className="w-2 h-2 bg-orange-500 rounded-full animate-pulse"></div>
+                      <span className="text-xs font-bold text-slate-200 uppercase tracking-wider">Active Search Area</span>
                     </div>
                     <div className="flex items-center gap-2 bg-slate-950 px-3 py-1.5 rounded-lg border border-white/10">
-                      <span className="text-[10px] font-black text-blue-400">R:</span>
+                      <span className="text-[10px] font-black text-orange-400">R:</span>
                       <input
                         type="number"
-                        value={circle.radius}
+                        value={Math.round(circle.radius * 10) / 10}
                         onChange={(e) => {
                           const store = useSearchStore.getState();
                           store.updateCircleRadius(circle.id, Number(e.target.value));
                         }}
                         className="w-14 bg-transparent text-white text-xs font-bold focus:outline-none"
-                        min={10} max={5000} disabled={isSearching}
+                        min={1} max={5000} disabled={isSearching}
                       />
-                      <span className="text-[10px] font-bold text-slate-600 uppercase">m</span>
+                      <span className="text-[10px] font-bold text-slate-600 uppercase">u</span>
                     </div>
                   </div>
                 ))}
               </div>
             )}
+
+
+
+
+            {/* Selected CCTVs List */}
+            <div className="space-y-4">
+              <div className="flex items-center justify-between px-1">
+                <div className="flex items-center gap-2 text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">
+                  <Camera className="w-3 h-3" />
+                  선택된 CCTV <span className="text-orange-500 ml-1">({selectedCctvIds.length})</span>
+                </div>
+                {selectedCctvIds.length > 0 && (
+                  <button
+                    onClick={() => {
+                      const store = useSearchStore.getState();
+                      store.deselectAllCctv();
+                    }}
+                    className="text-[9px] font-bold text-slate-600 hover:text-white transition-colors"
+                  >
+                    RESET
+                  </button>
+                )}
+              </div>
+
+              <ScrollArea className={cn("bg-slate-950/30 rounded-2xl border border-white/5", selectedCctvIds.length > 0 ? "h-32" : "h-12 flex items-center justify-center")}>
+                <div className="p-3 space-y-2">
+                  {selectedCctvIds.length === 0 ? (
+                    <p className="text-[10px] text-slate-700 font-bold text-center py-1 mt-1">지도를 클릭하거나 구역을 설정하세요</p>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      {selectedCctvIds.map(id => {
+                        const cam = useSearchStore.getState().cameras.find(c => c.id === id);
+                        return (
+                          <div key={id} className="px-3 py-1 bg-orange-500/10 border border-orange-500/20 rounded-full flex items-center gap-2 group">
+                            <span className="text-[10px] font-bold text-orange-400">{cam?.name || id}</span>
+                            <button
+                              onClick={() => {
+                                const store = useSearchStore.getState();
+                                store.toggleManualOverride(id);
+                              }}
+                              className="text-orange-800 hover:text-white transition-colors"
+                            >
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </ScrollArea>
+            </div>
           </div>
 
           <div className="pt-4">

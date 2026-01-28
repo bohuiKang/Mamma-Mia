@@ -56,30 +56,49 @@ class AuditLogCreate(BaseModel):
     status: str
     details: Optional[str] = None
 
-# Search Related Schemas
+class CCTVBase(BaseModel):
+    cctv_id: str
+    name: str
+    location_name: Optional[str] = None
+    stream_url: Optional[str] = None
+    x_pos: Optional[float] = None
+    y_pos: Optional[float] = None
+    is_active: bool = True
+    status: str = "offline"
+
+class CCTVCreate(CCTVBase):
+    pass
+
+class CCTVUpdate(BaseModel):
+    name: Optional[str] = None
+    location_name: Optional[str] = None
+    stream_url: Optional[str] = None
+    x_pos: Optional[float] = None
+    y_pos: Optional[float] = None
+    is_active: Optional[bool] = None
+    status: Optional[str] = None
+
+class CCTVRead(CCTVBase):
+    id: int
+    created_at: datetime
+
+    class Config:
+        from_attributes = True
+
 class SearchRequest(BaseModel):
     raw_text: str
-    start_time: datetime
-    end_time: Optional[datetime] = None  # None indicates "Real-time" search
+    start_time: str
+    end_time: Optional[str] = None
     cctv_ids: List[str]
 
-class SearchPayload(BaseModel):
-    index: int
-    raw_text: str
-    start_time: datetime
-    end_time: Optional[datetime] = None
-    cctv_ids: List[str]
+class SearchHistoryRead(BaseModel):
+    id: int
+    search_id: str
+    prompt: Optional[str]
+    filters: Optional[str]
+    status: Optional[str]
+    created_at: datetime
 
-class SearchResultItem(BaseModel):
-    id: str
-    terminal_id: str
-    timestamp: datetime
-    image_url: Optional[str] = None
-    score: float
-    metadata: Optional[dict] = None
+    class Config:
+        from_attributes = True
 
-class SearchResponse(BaseModel):
-    payload: SearchPayload
-    results: List[SearchResultItem]
-    total_count: int
-    execution_time_ms: float
