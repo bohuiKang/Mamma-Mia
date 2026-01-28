@@ -146,4 +146,4 @@ node_modules/
 *.key
 
 ### folder-dataset ###
-data/
+data/outputs/
