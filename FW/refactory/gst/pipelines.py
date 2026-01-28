@@ -48,13 +48,15 @@ def build_record_pipeline(cfg: Config, *, session_dir: str, mode: str) -> str:
         f'location="{fallback_location}"'
     )
 
+    target_fps = cfg.raw_fps if mode == "raw" else cfg.fps
+
     enc_x264 = (
         f"x264enc tune=zerolatency speed-preset=superfast bitrate={cfg.bitrate_kbps} "
-        f"key-int-max={cfg.fps*2} bframes=0 ! "
+        f"key-int-max={target_fps*2} bframes=0 ! "
     )
 
     # If webcam runs at 30fps, normalize down to cfg.fps via videorate.
-    force_fps = f"videorate ! video/x-raw,framerate={cfg.fps}/1"
+    force_fps = f"videorate ! video/x-raw,framerate={target_fps}/1"
 
     if mode == "mjpeg":
         return (

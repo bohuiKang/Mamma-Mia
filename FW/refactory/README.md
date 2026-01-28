@@ -11,6 +11,44 @@ python record_cam.py extract --root /mnt/cctv/cam01 --cam-id cam01 \
   --start "2026-01-28T10:00:00+09:00" --end "2026-01-28T10:03:00+09:00" \
   --out /tmp/out.mp4
 ```
+# 0. web cam 사양
+```bash
+v4l2-ctl -d /dev/video0 --list-formats-ext
+```
+```bash
+ioctl: VIDIOC_ENUM_FMT
+        Type: Video Capture
+
+        [0]: 'MJPG' (Motion-JPEG, compressed)
+                Size: Discrete 1920x1080
+                        Interval: Discrete 0.033s (30.000 fps)
+                        Interval: Discrete 0.033s (30.000 fps)
+                Size: Discrete 1280x720
+                        Interval: Discrete 0.033s (30.000 fps)
+                Size: Discrete 800x600
+                        Interval: Discrete 0.033s (30.000 fps)
+                Size: Discrete 640x480
+                        Interval: Discrete 0.033s (30.000 fps)
+                Size: Discrete 640x360
+                        Interval: Discrete 0.033s (30.000 fps)
+                Size: Discrete 1920x1080
+                        Interval: Discrete 0.033s (30.000 fps)
+                        Interval: Discrete 0.033s (30.000 fps)
+        [1]: 'YUYV' (YUYV 4:2:2)
+                Size: Discrete 1920x1080
+                        Interval: Discrete 0.200s (5.000 fps)
+                Size: Discrete 1280x720
+                        Interval: Discrete 0.100s (10.000 fps)
+                Size: Discrete 800x600
+                        Interval: Discrete 0.050s (20.000 fps)
+                Size: Discrete 640x480
+                        Interval: Discrete 0.033s (30.000 fps)
+                Size: Discrete 640x360
+                        Interval: Discrete 0.033s (30.000 fps)
+```
+raw에서 1280 720에서 10fps라서 raw_fps 낮춰주는 작업 필요
+
+
 
 # 1. config
 CSI(라즈베리 파이 카메라 센서) 면 다른 방식을 사용 해야함 `nvarguscamerasrc`를 써서 device 의미가 없을 수 있음.
@@ -54,3 +92,53 @@ sink = (
 
 `key-int-max={cfg.fps*2}` 최대 키 프레임 간격 2초로 잡음
 `bframes=0` 지연 줄이고 실시간성 높임 
+
+
+
+```bash
+b101@b101-desktop:~$ gst-launch-1.0 -e v4l2src device=/dev/video0 do-timestamp=true ! videoconvert ! fakesink
+Setting pipeline to PAUSED ...
+Pipeline is live and does not need PREROLL ...
+Pipeline is PREROLLED ...
+Setting pipeline to PLAYING ...
+New clock: GstSystemClock
+Redistribute latency...
+^Chandling interrupt.
+Interrupt: Stopping pipeline ...
+EOS on shutdown enabled -- Forcing EOS on the pipeline
+Waiting for EOS...
+Got EOS from element "pipeline0".
+EOS received - stopping pipeline...
+Execution ended after 0:00:19.872043944
+Setting pipeline to NULL ...
+Freeing pipeline ...
+```
+카메라 정상 작동 확인 (fakesink-> 저장 안하고 버림)
+
+```bash
+mkdir -p ~/segtest
+gst-launch-1.0 -e v4l2src device=/dev/video0 do-timestamp=true ! \
+  image/jpeg,width=1280,height=720 ! jpegdec ! videoconvert ! \
+  videorate ! video/x-raw,framerate=15/1 ! \
+  x264enc tune=zerolatency speed-preset=superfast bitrate=1500 key-int-max=30 bframes=0 ! \
+  h264parse config-interval=1 ! video/x-h264,stream-format=avc,alignment=au ! \
+  splitmuxsink muxer-factory=mp4mux max-size-time=10000000000 max-size-bytes=0 send-keyframe-requests=true \
+  location=~/segtest/seg_%05d.mp4
+```
+세그먼트 저장 확인- 파이프라인 구성중 sink가 잘 작동하는지 떼어내어서 확인
+
+```bash
+ffprobe -hide_banner -loglevel error \
+  -show_entries format=duration:stream=codec_name,avg_frame_rate,width,height \
+  -of default=nk=1:nw=1 \
+  ~/segtest/seg_00000.mp4
+```
+```
+b101@b101-desktop:~$ ffprobe -hide_banner -loglevel error -show_entries format=duration:stream=codec_name,avg_frame_rate,width,height -of default=nk=1:nw=1 ~/segtest/seg_00000.mp4
+h264 # codec
+1280 # 해상도
+720
+15/1 # 저장 fps
+10.000000 # 정확히 10초
+```
+**“30fps MJPEG 입력 → 15fps로 정규화 → H.264로 인코딩 → MP4로 mux → 10초 split”**
