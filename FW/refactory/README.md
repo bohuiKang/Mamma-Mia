@@ -142,3 +142,24 @@ h264 # codec
 10.000000 # 정확히 10초
 ```
 **“30fps MJPEG 입력 → 15fps로 정규화 → H.264로 인코딩 → MP4로 mux → 10초 split”**
+
+```bash
+python3 - <<'PY'
+from config import Config
+from gst.pipelines import resolve_mode, build_record_pipeline
+
+cfg = Config(
+    device="/dev/video0",
+    mode="auto",
+    width=1280, height=720,
+    fps=15, raw_fps=10,
+    segment_seconds=10,
+    bitrate_kbps=1500,
+)
+
+print("resolved_mode =", resolve_mode(cfg))
+print(build_record_pipeline(cfg, session_dir="/home/b101/segtest_py"))
+PY
+```
+올바른 파이프라인 문자열 생성하는지 확인
+이후 gst-launch로 파이프라인 동작 확인 완료
