@@ -126,14 +126,14 @@ class TrackTextScorer:
 
     def get_state(self, track_id: int) -> Optional[TrackScoreState]:
         return self._state.get(track_id)
-
+    
     def get_snapshot(self, track_id: int) -> dict:
         st = self._state.get(track_id)
         if st is None:
-            return {"raw": 0.0, "match_score": 0.0, "n_frames": 0}
+            return {"raw": 0.0, "ema": 0.0, "hit": 0}
 
         return {
             "raw": float(st.last_raw),
-            "match_score": float(st.match_score),
-            "n_frames": int(len(st.frame_scores)),
+            "ema": float(st.ema),
+            "hit": int(st.hit_streak),
         }
