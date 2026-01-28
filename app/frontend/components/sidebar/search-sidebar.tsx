@@ -370,29 +370,43 @@ export function SearchSidebar({ isCollapsed = false, onToggleCollapse }: SearchS
                   <p className="text-[11px] font-bold text-slate-600 uppercase tracking-widest">No history found</p>
                 </div>
               ) : (
-                searchHistory.map((entry) => (
-                  <button
-                    key={entry.id}
-                    onClick={() => handleRestoreHistory(entry)}
-                    className="w-full p-6 bg-slate-950/40 rounded-[24px] text-left border border-white/5 hover:border-orange-500/30 hover:bg-slate-950/60 transition-all group"
-                    disabled={isSearching}
-                  >
-                    <p className="text-sm text-slate-200 font-bold line-clamp-2 group-hover:text-white transition-colors leading-relaxed">
-                      {entry.query}
-                    </p>
-                    <div className="flex items-center gap-4 mt-4">
-                      <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-500 uppercase tracking-widest">
-                        <Clock className="w-3 h-3 text-orange-500/50" />
-                        {entry.startAtIso.split('T')[0]}
+                searchHistory.map((entry) => {
+                  const isActive = useSearchStore.getState().activeHistoryId === entry.id;
+                  return (
+                    <button
+                      key={entry.id}
+                      onClick={() => handleRestoreHistory(entry)}
+                      className={cn(
+                        "w-full p-6 rounded-[24px] text-left border transition-all group relative overflow-hidden",
+                        isActive
+                          ? "bg-orange-500/10 border-orange-500 shadow-[0_0_30px_rgba(249,115,22,0.1)] ring-1 ring-orange-500/30"
+                          : "bg-slate-950/40 border-white/5 hover:border-orange-500/30 hover:bg-slate-950/60"
+                      )}
+                      disabled={isSearching}
+                    >
+                      {isActive && (
+                        <div className="absolute left-0 top-0 bottom-0 w-1 bg-orange-500"></div>
+                      )}
+                      <p className={cn(
+                        "text-sm font-bold line-clamp-2 leading-relaxed transition-colors",
+                        isActive ? "text-white" : "text-slate-200 group-hover:text-white"
+                      )}>
+                        {entry.query}
+                      </p>
+                      <div className="flex items-center gap-4 mt-4">
+                        <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-500 uppercase tracking-widest">
+                          <Clock className={cn("w-3 h-3", isActive ? "text-orange-400" : "text-orange-500/50")} />
+                          {entry.startAtIso.split('T')[0]}
+                        </div>
+                        <div className="w-1 h-1 bg-slate-700 rounded-full"></div>
+                        <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-500 uppercase tracking-widest">
+                          <Camera className={cn("w-3 h-3", isActive ? "text-blue-400" : "text-blue-500/50")} />
+                          {entry.selectedCctvIds.length} Cams
+                        </div>
                       </div>
-                      <div className="w-1 h-1 bg-slate-700 rounded-full"></div>
-                      <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-500 uppercase tracking-widest">
-                        <Camera className="w-3 h-3 text-blue-500/50" />
-                        {entry.selectedCctvIds.length} Cams
-                      </div>
-                    </div>
-                  </button>
-                ))
+                    </button>
+                  );
+                })
               )}
             </div>
           </div>

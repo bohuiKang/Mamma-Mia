@@ -1,91 +1,61 @@
-from datetime import datetime
-from typing import Optional
-from sqlmodel import SQLModel, Field
-from sqlalchemy import Column
-from sqlalchemy.dialects.mysql import JSON
+from datetime import datetime, timedelta, timezone
+from typing import Optional, List
+from sqlmodel import SQLModel, Field, Relationship, Column
+import sqlalchemy as sa
+
+# Helper to get current time in KST (UTC+9)
+def get_current_time():
+    return datetime.now(timezone(timedelta(hours=9)))
 
 class User(SQLModel, table=True):
     __tablename__ = "users"
-    
     id: Optional[int] = Field(default=None, primary_key=True)
-    username: str = Field(index=True, unique=True)
+    username: str = Field(unique=True, index=True)
     password_hash: str
-    roles: str  # Comma separated roles like "admin,operator"
+    roles: str = Field(default="operator") # e.g. "admin,operator"
     is_active: bool = Field(default=True)
-    created_at: datetime = Field(default_factory=datetime.now)
+    created_at: datetime = Field(default_factory=get_current_time)
 
-class AuditLog(SQLModel, table=True):
-    __tablename__ = "audit_logs"
-    
-    id: Optional[int] = Field(default=None, primary_key=True)
-    user_id: Optional[int] = Field(default=None, foreign_key="users.id")
-    user_name: Optional[str] = None
-    role: Optional[str] = None
-    action: str
-    action_type: str  # LOGIN, SEARCH, VIEW, etc.
-    resource: Optional[str] = None
-    resource_id: Optional[str] = None
-    status: str
-    details: Optional[str] = None
-    created_at: datetime = Field(default_factory=datetime.now)
-
-class CCTV(SQLModel, table=True):
-    __tablename__ = "cameras"
-    
-    id: Optional[int] = Field(default=None, primary_key=True)
-    cctv_id: str = Field(index=True, unique=True) # Logical ID like "C-001"
-    name: str # Descriptive name "North Gate Camera"
-    location_name: Optional[str] = None # "Building A Entrance"
-    stream_url: Optional[str] = None # RTSP/HTTP stream URL
-    
-    # Position on the map image (percentage 0-100)
-    x_pos: Optional[float] = Field(default=None)
-    y_pos: Optional[float] = Field(default=None)
-    
-    is_active: bool = Field(default=True)
-    status: str = Field(default="offline") # 'online', 'offline', 'maintenance'
-    
-    created_at: datetime = Field(default_factory=datetime.now)
+    sessions: List["SearchSession"] = Relationship(back_populates="user")
+    audit_logs: List["AuditLog"] = Relationship(back_populates="user")
 
 class SearchSession(SQLModel, table=True):
     __tablename__ = "search_sessions"
-    
     id: Optional[int] = Field(default=None, primary_key=True)
-    search_id: str = Field(index=True, unique=True)
+    search_id: str = Field(unique=True, index=True)
     user_id: Optional[int] = Field(default=None, foreign_key="users.id")
-    prompt: Optional[str] = None
-    filters: Optional[str] = None # Use string to store JSON for simplicity
-    status: Optional[str] = None
-    created_at: datetime = Field(default_factory=datetime.now)
+    prompt: Optional[str] = Field(default=None, sa_column=Column(sa.Text))
+    cameras: Optional[List[str]] = Field(default=None, sa_column=Column(sa.JSON))
+    search_start_time: Optional[datetime] = Field(default=None)
+    search_end_time: Optional[datetime] = Field(default=None)
+    status: str = Field(default="completed")
+    created_at: datetime = Field(default_factory=get_current_time)
 
-class Candidate(SQLModel, table=True):
-    __tablename__ = "candidates"
-    
-    id: Optional[int] = Field(default=None, primary_key=True)
-    candidate_id: str = Field(index=True)
-    camera_id: str = Field(index=True) # References CCTV.cctv_id
-    score: float
-    timestamp: datetime
-    meta: Optional[str] = None # JSON string
-    search_session_id: Optional[int] = Field(default=None, foreign_key="search_sessions.id")
+    user: Optional[User] = Relationship(back_populates="sessions")
 
-class Media(SQLModel, table=True):
-    __tablename__ = "media"
-    
+class Camera(SQLModel, table=True):
+    __tablename__ = "cameras"
     id: Optional[int] = Field(default=None, primary_key=True)
-    object_id: int = Field(index=True)
-    object_type: str = Field(index=True) # 'CANDIDATE', 'CCTV', etc.
-    url: str
-    storage_path: Optional[str] = None
-    mime: Optional[str] = None
-    width: Optional[int] = None
-    height: Optional[int] = None
-    created_at: datetime = Field(default_factory=datetime.now)
+    camera_id: str = Field(unique=True, index=True) 
+    label: Optional[str] = Field(default=None)       
+    location: Optional[str] = Field(default=None)    
+    latitude: Optional[float] = Field(default=None)
+    longitude: Optional[float] = Field(default=None)
+    x_pos: Optional[float] = Field(default=0.0)
+    y_pos: Optional[float] = Field(default=0.0)
+    rtsp_url: Optional[str] = Field(default=None, sa_column=Column(sa.Text))
+    is_active: bool = Field(default=True)
 
-class Favorite(SQLModel, table=True):
-    __tablename__ = "favorites"
-    
+class AuditLog(SQLModel, table=True):
+    __tablename__ = "audit_logs"
     id: Optional[int] = Field(default=None, primary_key=True)
-    user_id: int = Field(foreign_key="users.id")
-    candidate_id: int = Field(foreign_key="candidates.id")
-    created_at: datetime = Field(default_factory=datetime.now)
+    user_id: Optional[int] = Field(default=None, foreign_key="users.id")
+    user_name: Optional[str] = Field(default=None)
+    action_type: str 
+    resource: str 
+    resource_id: Optional[str] = Field(default=None)
+    details: Optional[str] = Field(default=None, sa_column=Column(sa.Text))
+    created_at: datetime = Field(default_factory=get_current_time)
+
+    user: Optional[User] = Relationship(back_populates="audit_logs")
+

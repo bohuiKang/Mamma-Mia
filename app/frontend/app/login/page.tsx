@@ -21,9 +21,12 @@ export default function LoginPage() {
         setError("");
 
         try {
-            const res: any = await api.post('/api/v1/auth/login', {
-                username,
-                password
+            const formData = new URLSearchParams();
+            formData.append("username", username);
+            formData.append("password", password);
+
+            const res: any = await api.post('/api/v1/auth/login', formData, {
+                headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
             });
 
             const { access_token, user } = res;
@@ -33,7 +36,16 @@ export default function LoginPage() {
             login(user, access_token);
             router.push("/");
         } catch (err: any) {
-            setError(err.response?.data?.detail || "사용자 이름 또는 비밀번호가 잘못되었습니다.");
+            const detail = err.response?.data?.detail;
+            let errorMessage = "사용자 이름 또는 비밀번호가 잘못되었습니다.";
+
+            if (typeof detail === 'string') {
+                errorMessage = detail;
+            } else if (Array.isArray(detail)) {
+                errorMessage = detail.map(d => d.msg).join(', ');
+            }
+
+            setError(errorMessage);
         } finally {
             setLoading(false);
         }
