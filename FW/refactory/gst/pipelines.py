@@ -8,7 +8,7 @@ Mode = Literal["auto", "h264", "mjpeg", "raw"]
 # 4개중 하나만 허용 
 
 # device는 비디오 장치 경로
-def detect_mode_v4l2(device: str) -> str:
+def detect_mode_v4l2(device: str) -> Mode:
     """Best-effort detection of camera output format via v4l2-ctl."""
     try:
         # Jetson에서 v412-ctl이 표준 도구라서 지원 포맷 조회 - v412-ctl 실행기 역할
@@ -25,7 +25,14 @@ def detect_mode_v4l2(device: str) -> str:
     except Exception:
         return "raw"
 
-def build_record_pipeline(cfg: Config, *, session_dir: str, mode: str) -> str:
+# mode 확정 auto -> 확정 모드로 
+def resolve_mode(cfg: Config) -> Mode:
+    if cfg.mode == "auto":
+        return detect_mode_v4l2(cfg.device)
+    return cfg.mode
+
+
+def build_record_pipeline(cfg: Config, *, session_dir: str, mode: str | None = None) -> str:
     """Return a GStreamer pipeline string for segmented MP4 recording.
 
     Notes:
@@ -33,6 +40,8 @@ def build_record_pipeline(cfg: Config, *, session_dir: str, mode: str) -> str:
     - For Jetson HW encoding, later swap encoder block (nvv4l2h264enc) here.
     -> 근데 nvv4l2h264enc 이 없던걸로 기억하는데
     """
+    mode = resolve_mode(cfg) if mode is None else mode
+
     max_size_time_ns = cfg.segment_seconds * 1_000_000_000 # splitmuxsink가 시간을 나노초(ns)로 받음
     fallback_location = f"{session_dir}/seg_%05d.mp4" 
 
