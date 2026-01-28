@@ -194,3 +194,8 @@ Recorder는 “GStreamer 이벤트/파일 생성”을 담당하고, Repo는 “
 
 - repo에 self.conn.execute에 INSERT OR IGNORE인데 
 OR IGNORE인 이유 segment_path가 UNIQUE라서 중복 insert 시 오류가 날 수 있음 -> 이때 서비스가 죽지 않게 하는 방어로 작용 
+
+query_overlap이 핵심 - 조회의 핵심
+
+영상 검색시 닫힌 세그먼트 (녹화 완료된 세그먼트)에서만 탐색
+최신 영상은 latest_closed 함수 이용해서 검색 가능

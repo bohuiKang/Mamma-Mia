@@ -49,24 +49,28 @@ class SegmentRepo:
     
     # 세그먼트 저장시에 채울수 있는 값 채우기
     def update_close(self, path: str, *, end_ts_ms: int, end_iso: str, file_size_bytes: Optional[int], duration_ms: Optional[int]) -> None:
-        self.conn.execute(
+        cur = self.conn.execute(
             """UPDATE segments
                SET end_ts_ms=?, end_iso=?, file_size_bytes=?, duration_ms=?
                WHERE segment_path=?""",
             (end_ts_ms, end_iso, file_size_bytes, duration_ms, path)
         )
         self.conn.commit()
+        if cur.rowcount == 0:
+            self.log.warning("DB update_close matched 0 rows: %s", path)
 
     # 삭제시에 db에서 삭제 기록
     def mark_deleted(self, path: str, reason: str) -> None:
         # execute로 Cursor 반환 -> rowcount 있음
-        self.conn.execute(
+        cur = self.conn.execute(
             """UPDATE segments
                SET deleted_at_ms=?, delete_reason=?
                WHERE segment_path=?""",
             (epoch_ms(now_utc()), reason, path)
         )
         self.conn.commit()
+        if cur.rowcount == 0:
+            self.log.warning("DB mark_deleted matched 0 rows: %s", path)
 
     # duration 계산을 위해 start_ts_ms 꺼내오는 헬퍼
     def get_start_ts(self, path: str) -> Optional[int]:
@@ -112,7 +116,7 @@ class SegmentRepo:
         ).fetchall()
         out: List[SegmentRow] = []
         for seg_path, st, ed in rows:
-            out.append(SegmentRow(seg_path, int(st), int(ed) if ed is not None else None))
+            out.append(SegmentRow(seg_path, int(st), int(ed)))
         return out
 
     # 가장 최신 닫힌 세그먼트 1개 뽑는 함수 - 실시간 화면 분석 대비 
