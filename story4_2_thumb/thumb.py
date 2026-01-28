@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional, Tuple
+from typing import Any, Optional, Tuple
 
 import cv2
 
@@ -17,7 +17,10 @@ class ThumbResult:
     error: Optional[str] = None
 
 
-def _load_meta_v1(meta_path: Path) -> dict:
+# -------------------------
+# meta loading (versioned)
+# -------------------------
+def _read_meta_file(meta_path: Path) -> dict:
     try:
         with meta_path.open("r", encoding="utf-8") as f:
             meta = json.load(f)
@@ -26,9 +29,32 @@ def _load_meta_v1(meta_path: Path) -> dict:
 
     if not isinstance(meta, dict):
         raise ValueError("meta.json must be an object")
+    return meta
+
+
+def _load_meta_v1(meta: dict) -> dict:
     if meta.get("schema_version") != "v1":
         raise ValueError(f"meta schema_version must be 'v1' (got {meta.get('schema_version')!r})")
     return meta
+
+
+_LOADER_BY_VERSION = {
+    "v1": _load_meta_v1,
+}
+
+
+def load_meta(meta_path: Path) -> dict:
+    """
+    Version-dispatch meta loader.
+    - Default schema_version is treated as 'v1' for backward compatibility.
+    """
+    meta = _read_meta_file(meta_path)
+    ver = meta.get("schema_version") or "v1"
+
+    loader = _LOADER_BY_VERSION.get(ver)
+    if loader is None:
+        raise NotImplementedError(f"unsupported schema_version={ver!r}")
+    return loader(meta)
 
 
 def _compute_offsets_ms(meta: dict) -> Tuple[int, int, int]:
@@ -56,70 +82,78 @@ def _compute_offsets_ms(meta: dict) -> Tuple[int, int, int]:
     return clip_dur, target, center
 
 
-def _read_frame_at_msec(cap: cv2.VideoCapture, offset_ms: int) -> Optional[any]:
-    # 1) Try seeking by msec
+# -------------------------
+# frame reading helpers
+# -------------------------
+def _try_seek_by_msec(cap: cv2.VideoCapture, offset_ms: int) -> Optional[Any]:
     try:
         cap.set(cv2.CAP_PROP_POS_MSEC, float(offset_ms))
     except Exception:
-        pass
+        return None
+
     ok, frame = cap.read()
     if ok and frame is not None:
         return frame
-
-    # 2) Try seeking by frame index if fps is available
-    fps = cap.get(cv2.CAP_PROP_FPS)
-    if fps and fps > 0:
-        target_idx = int((offset_ms / 1000.0) * fps)
-
-        try:
-            cap.set(cv2.CAP_PROP_POS_FRAMES, float(target_idx))
-        except Exception:
-            target_idx = None
-
-        if target_idx is not None:
-            ok2, frame2 = cap.read()
-            if ok2 and frame2 is not None:
-                return frame2
-
-        # 3) Fallback: sequential skip (robust on Windows codecs)
-        # Reset to start and grab frames until target
-        try:
-            cap.set(cv2.CAP_PROP_POS_FRAMES, 0.0)
-        except Exception:
-            return None
-
-        # Use CAP_PROP_FRAME_COUNT when available to clamp
-        total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
-        if total > 0:
-            target_idx = max(0, min(int((offset_ms / 1000.0) * fps), total - 1))
-        else:
-            target_idx = max(0, int((offset_ms / 1000.0) * fps))
-
-        # Grab (decode-lite) to advance; then read
-        for _ in range(target_idx):
-            if not cap.grab():
-                break
-        ok3, frame3 = cap.read()
-        if ok3 and frame3 is not None:
-            return frame3
-
     return None
 
+
+def _try_seek_by_frame_idx(cap: cv2.VideoCapture, offset_ms: int, fps: float) -> Optional[Any]:
+    target_idx = int((offset_ms / 1000.0) * fps)
+    try:
+        cap.set(cv2.CAP_PROP_POS_FRAMES, float(target_idx))
+    except Exception:
+        return None
+
     ok, frame = cap.read()
     if ok and frame is not None:
         return frame
+    return None
 
-    # Fallback: try by frame index if fps is available
+
+def _try_sequential_grab(cap: cv2.VideoCapture, offset_ms: int, fps: float) -> Optional[Any]:
+    # Reset to start and grab frames until target
+    try:
+        cap.set(cv2.CAP_PROP_POS_FRAMES, 0.0)
+    except Exception:
+        return None
+
+    total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0)
+    target_idx = int((offset_ms / 1000.0) * fps)
+    if total > 0:
+        target_idx = max(0, min(target_idx, total - 1))
+    else:
+        target_idx = max(0, target_idx)
+
+    for _ in range(target_idx):
+        if not cap.grab():
+            break
+
+    ok, frame = cap.read()
+    if ok and frame is not None:
+        return frame
+    return None
+
+
+def _read_frame_at_msec(cap: cv2.VideoCapture, offset_ms: int) -> Optional[Any]:
+    """
+    Read a frame near offset_ms using multiple strategies:
+      1) seek by msec (fast, but codec-dependent)
+      2) seek by frame index using FPS
+      3) sequential grab as a robust fallback
+    """
+    frame = _try_seek_by_msec(cap, offset_ms)
+    if frame is not None:
+        return frame
+
     fps = cap.get(cv2.CAP_PROP_FPS)
     if fps and fps > 0:
-        frame_idx = int((offset_ms / 1000.0) * fps)
-        try:
-            cap.set(cv2.CAP_PROP_POS_FRAMES, float(frame_idx))
-        except Exception:
-            return None
-        ok2, frame2 = cap.read()
-        if ok2 and frame2 is not None:
-            return frame2
+        frame = _try_seek_by_frame_idx(cap, offset_ms, float(fps))
+        if frame is not None:
+            return frame
+
+        frame = _try_sequential_grab(cap, offset_ms, float(fps))
+        if frame is not None:
+            return frame
 
     return None
 
@@ -142,8 +176,8 @@ def make_thumb(event_dir: str | Path, overwrite: bool = True) -> ThumbResult:
         return ThumbResult(True, thumb_path, "existing", 0)
 
     try:
-        meta = _load_meta_v1(meta_path)
-        clip_dur, target_ms, center_ms = _compute_offsets_ms(meta)
+        meta = load_meta(meta_path)
+        _, target_ms, center_ms = _compute_offsets_ms(meta)
     except Exception as e:
         return ThumbResult(False, thumb_path, "none", 0, str(e))
 
@@ -166,7 +200,6 @@ def make_thumb(event_dir: str | Path, overwrite: bool = True) -> ThumbResult:
         if frame is None:
             return ThumbResult(False, thumb_path, method, chosen, "failed to decode frame")
 
-        # save jpg
         ok = cv2.imwrite(str(thumb_path), frame)
         if not ok or not thumb_path.exists() or thumb_path.stat().st_size <= 0:
             return ThumbResult(False, thumb_path, method, chosen, "failed to write thumb.jpg")
