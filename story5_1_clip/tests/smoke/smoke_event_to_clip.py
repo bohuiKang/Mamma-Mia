@@ -73,7 +73,8 @@ def main():
 
     # text matching (story 3-3)
     ap.add_argument("--text", default="a person")
-    ap.add_argument("--text_filter", action="store_true", help="enable text-based gating (match_score hold) before event selection")
+    ap.add_argument("--camera_id", type=str, required=True)
+    ap.add_argument("--text_filter", action="store_true", help="enable text-based gating before event selection")
     ap.add_argument("--clip_device", default="cuda")
     ap.add_argument("--clip_fp16", action="store_true", help="use fp16 on cuda")
 
@@ -172,6 +173,7 @@ def main():
                 src_start_fid[e.event_id] = start_fid
 
                 meta = ClipMeta(
+                    camera_id=args.camera_id,
                     event_id=e.event_id,
                     track_id=e.track_id,
                     start_ts_ms=e.start_ts_ms,
