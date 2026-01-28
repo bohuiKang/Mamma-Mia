@@ -1,11 +1,12 @@
 from __future__ import annotations
-import os
 import sqlite3
 from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
-from utils.time import now_utc, iso_kst, epoch_ms
+from utils.time import now_utc, epoch_ms
+from utils.log import get_logger
 
+# 레코드 객체로 돌려주기 위한 타입 정의, 불변, 읽기 전용
 @dataclass(frozen=True)
 class SegmentRow:
     segment_path: str
@@ -15,6 +16,7 @@ class SegmentRow:
 class SegmentRepo:
     def __init__(self, conn: sqlite3.Connection):
         self.conn = conn
+        self.log = get_logger("cctv.db")
 
     def insert_open(
         self,
@@ -32,7 +34,7 @@ class SegmentRepo:
         bitrate_kbps: int,
         notes: str,
     ) -> None:
-        self.conn.execute(
+        cur = self.conn.execute(
             """INSERT OR IGNORE INTO segments
                (cam_id, session, fragment_id, segment_path, start_ts_ms, start_iso,
                 mode, width, height, fps, bitrate_kbps, notes)
@@ -41,7 +43,11 @@ class SegmentRepo:
              mode, width, height, fps, bitrate_kbps, notes)
         )
         self.conn.commit()
-
+        
+        if cur.rowcount == 0:
+            self.log.warning("DB insert ignored (duplicate segment_path): %s", path)
+    
+    # 세그먼트 저장시에 채울수 있는 값 채우기
     def update_close(self, path: str, *, end_ts_ms: int, end_iso: str, file_size_bytes: Optional[int], duration_ms: Optional[int]) -> None:
         self.conn.execute(
             """UPDATE segments
@@ -51,7 +57,9 @@ class SegmentRepo:
         )
         self.conn.commit()
 
+    # 삭제시에 db에서 삭제 기록
     def mark_deleted(self, path: str, reason: str) -> None:
+        # execute로 Cursor 반환 -> rowcount 있음
         self.conn.execute(
             """UPDATE segments
                SET deleted_at_ms=?, delete_reason=?
@@ -60,11 +68,13 @@ class SegmentRepo:
         )
         self.conn.commit()
 
+    # duration 계산을 위해 start_ts_ms 꺼내오는 헬퍼
     def get_start_ts(self, path: str) -> Optional[int]:
         cur = self.conn.execute("SELECT start_ts_ms FROM segments WHERE segment_path=?", (path,))
         row = cur.fetchone()
         return int(row[0]) if row else None
 
+    # 삭제되지 않은 세그먼트를 오래된 순으로 전체 나열
     def list_undeleted_oldest(self) -> List[Tuple[str, int]]:
         cur = self.conn.execute(
             """SELECT segment_path, start_ts_ms
@@ -74,6 +84,7 @@ class SegmentRepo:
         )
         return [(r[0], int(r[1])) for r in cur.fetchall()]
 
+    # 삭제 가능한 세그먼트 중 오래된 것부터 N개만 뽑기
     def oldest_deletable(self, limit: int = 50) -> List[str]:
         cur = self.conn.execute(
             """SELECT segment_path
@@ -86,14 +97,16 @@ class SegmentRepo:
         )
         return [r[0] for r in cur.fetchall()]
 
+    # 시간 범위와 겹치는 세그먼트 조회
     def query_overlap(self, cam_id: str, *, start_ms: int, end_ms: int) -> List[SegmentRow]:
         rows = self.conn.execute(
             """SELECT segment_path, start_ts_ms, end_ts_ms
                FROM segments
                WHERE cam_id=?
                  AND deleted_at_ms IS NULL
+                 AND end_ts_ms IS NOT NULL
                  AND start_ts_ms < ?
-                 AND (end_ts_ms IS NULL OR end_ts_ms > ?)
+                 AND end_ts_ms > ?
                ORDER BY start_ts_ms ASC""",
             (cam_id, end_ms, start_ms)
         ).fetchall()
@@ -101,3 +114,18 @@ class SegmentRepo:
         for seg_path, st, ed in rows:
             out.append(SegmentRow(seg_path, int(st), int(ed) if ed is not None else None))
         return out
+
+    # 가장 최신 닫힌 세그먼트 1개 뽑는 함수 - 실시간 화면 분석 대비 
+    def latest_closed(self, cam_id: str) -> Optional[str]:
+        cur = self.conn.execute(
+            """SELECT segment_path
+            FROM segments
+            WHERE cam_id=?
+                AND deleted_at_ms IS NULL
+                AND end_ts_ms IS NOT NULL
+            ORDER BY end_ts_ms DESC
+            LIMIT 1""",
+            (cam_id,)
+        )
+        row = cur.fetchone()
+        return row[0] if row else None

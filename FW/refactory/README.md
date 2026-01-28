@@ -186,3 +186,11 @@ PY
 `deleted_at_ms`,  `delete_reason` : 삭제 시각, 삭제 이유
 
 그 뒤에는 검색에 유용하게 사용하기 위한 정렬된 인덱스 구조 만들기
+
+## db/repo.py
+Recorder가 만든 세그먼트(mp4 파일) 정보를 SQLite segments 테이블에 넣고, 업데이트하고, 검색/삭제 후보를 뽑아주는 DB 접근 레이어(Repository)
+
+Recorder는 “GStreamer 이벤트/파일 생성”을 담당하고, Repo는 “DB에 기록/조회”를 담당해서 책임을 분리한 구조.
+
+- repo에 self.conn.execute에 INSERT OR IGNORE인데 
+OR IGNORE인 이유 segment_path가 UNIQUE라서 중복 insert 시 오류가 날 수 있음 -> 이때 서비스가 죽지 않게 하는 방어로 작용 
