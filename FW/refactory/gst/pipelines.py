@@ -59,7 +59,7 @@ def build_record_pipeline(cfg: Config, *, session_dir: str, mode: str) -> str:
     if mode == "mjpeg":
         return (
             f"v4l2src device={cfg.device} do-timestamp=true ! "
-            f"image/jpeg,width={cfg.width},height={cfg.height}"
+            f"image/jpeg,width={cfg.width},height={cfg.height} ! "
             "jpegdec ! videoconvert ! "
             f"{force_fps} ! "
             f"{enc_x264}"
@@ -71,7 +71,7 @@ def build_record_pipeline(cfg: Config, *, session_dir: str, mode: str) -> str:
         # Later you can add a *passthrough* variant: v4l2src ! video/x-h264 ! h264parse ! splitmuxsink.
         return (
             f"v4l2src device={cfg.device} do-timestamp=true ! "
-            f"video/x-h264,width={cfg.width},height={cfg.height}"
+            f"video/x-h264,width={cfg.width},height={cfg.height} ! "
             "h264parse ! avdec_h264 ! videoconvert ! "
             f"{force_fps} ! "
             f"{enc_x264}"
@@ -81,7 +81,7 @@ def build_record_pipeline(cfg: Config, *, session_dir: str, mode: str) -> str:
     # raw
     return (
         f"v4l2src device={cfg.device} do-timestamp=true ! "
-        f"video/x-raw,width={cfg.width},height={cfg.height},framerate={cfg.fps}/1 ! "
+        f"video/x-raw,width={cfg.width},height={cfg.height} ! "
         "videoconvert ! "
         f"{force_fps} ! "
         f"{enc_x264}"
