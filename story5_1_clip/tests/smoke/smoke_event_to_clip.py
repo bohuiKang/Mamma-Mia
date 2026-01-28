@@ -54,6 +54,7 @@ def main():
     ap.add_argument("--seconds", type=float, default=12.0)
     ap.add_argument("--fps", type=float, default=10.0)
     ap.add_argument("--out_dir", default="outputs/events")
+    ap.add_argument("--camera_id", default="cam-sample")
 
     ap.add_argument("--pre_ms", type=int, default=5000)
     ap.add_argument("--post_ms", type=int, default=5000)
@@ -196,6 +197,7 @@ def main():
                     frames_seen=e.frames_seen,
                     x1=e.x1, y1=e.y1, x2=e.x2, y2=e.y2,
                     score=e.score, cls=e.cls,
+                    camera_id=args.camera_id,
                     source_uri=source_uri,
                     source_native_fps=native_fps,
                     source_start_frame_id=int(pkt.frame_id),
