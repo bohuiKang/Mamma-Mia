@@ -147,3 +147,13 @@ node_modules/
 
 ### folder-dataset ###
 data/
+
+# python cache
+__pycache__/
+*.pyc
+
+# local wheels
+*.whl
+
+# outputs
+outputs/
