@@ -22,6 +22,7 @@ REQUIRED_META_FIELDS = [
 @dataclass
 class WorkerConfig:
     max_attempts: int = 3
+    stale_processing_ms: int = 10 * 60 * 1000  # 10 minutes
 
 
 def _load_meta(event_dir: Path) -> Dict[str, Any]:
@@ -54,8 +55,63 @@ def _write_queue_state(event_dir: Path, state: Dict[str, Any]) -> None:
 
 
 def _pick_one_pending(queue: QueuePaths) -> Optional[Path]:
-    items = sorted([p for p in queue.pending.iterdir() if p.is_dir()])
-    return items[0] if items else None
+    """
+    FIFO pick by enqueued_at_ms (queue.json).
+    Fallback to directory mtime when queue.json is missing.
+    """
+    items = [p for p in queue.pending.iterdir() if p.is_dir()]
+    if not items:
+        return None
+
+    def key(p: Path) -> int:
+        st = _read_queue_state(p)
+        v = st.get("enqueued_at_ms")
+        if isinstance(v, int):
+            return v
+        # fallback: filesystem mtime
+        return int(p.stat().st_mtime * 1000)
+
+    return min(items, key=key)
+
+
+def reap_processing(queue: QueuePaths, cfg: WorkerConfig) -> int:
+    """
+    Reap stale items left in processing due to crash/kill.
+    If processing_started_at_ms is too old, requeue (or fail if attempts exceeded).
+    """
+    now = now_ms()
+    cnt = 0
+
+    for p in [x for x in queue.processing.iterdir() if x.is_dir()]:
+        st = _read_queue_state(p)
+        if st.get("status") != "processing":
+            continue
+
+        started = st.get("processing_started_at_ms")
+        if not isinstance(started, int):
+            started = int(p.stat().st_mtime * 1000)
+
+        if (now - started) <= int(cfg.stale_processing_ms):
+            continue
+
+        event_id = p.name
+        attempts = int(st.get("attempts", 0)) + 1
+
+        st2 = {
+            "status": "failed_stale",
+            "attempts": attempts,
+            "last_error": "stale processing timeout",
+        }
+        _write_queue_state(p, st2)
+
+        if attempts < cfg.max_attempts:
+            atomic_rename(p, queue.pending / event_id)
+        else:
+            atomic_rename(p, queue.failed / event_id)
+
+        cnt += 1
+
+    return cnt
 
 
 def run_once(
@@ -65,6 +121,9 @@ def run_once(
     queue = queue or default_queue_paths()
     cfg = cfg or WorkerConfig()
     queue.ensure()
+
+    # reaper: make system crash-tolerant
+    reap_processing(queue, cfg)
 
     pending = _pick_one_pending(queue)
     if pending is None:
@@ -78,7 +137,15 @@ def run_once(
     attempts = int(state.get("attempts", 0))
 
     try:
-        _write_queue_state(processing, {"status": "processing", "attempts": attempts})
+        _write_queue_state(
+            processing,
+            {
+                "status": "processing",
+                "attempts": attempts,
+                "processing_started_at_ms": now_ms(),
+            },
+        )
+
         _load_meta(processing)
 
         # move first
@@ -95,6 +162,7 @@ def run_once(
         # Non-retryable: schema/validation errors should not be retried
         if isinstance(e, ValueError):
             attempts = cfg.max_attempts
+
         fail_state = {
             "status": "failed",
             "attempts": attempts,
