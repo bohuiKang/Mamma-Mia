@@ -171,3 +171,18 @@ PY
 
 ## utils/time.py
 시간 관련 정리
+
+## db.schema.py
+`cam_id` : 카메라 id
+`session` : 녹화 실행한 구간 느낌 , 서비스 재시작 재부팅 하는 경우에 session 없으면 재시작 전/후 파일이 섞여서 추적이 어려움
+`fragment_id` : 조각난 파일 번호
+`segment_path UNIQUE` : 파일 경로 (유일키로 사용하기 좋음
+)
+`start_ts_ms`, `end_ts_ms` : 세그먼트 시작시간 끝시간
+`start_iso`, `end_iso`: 사람이 확인하기 쉬운 문자열
+`duration_ms` : 세그먼트의 시간 (길이)
+`file_size_bytes` : 저장공간
+`mode, width, height, fps, bitrate`: 세그먼트의 “인코딩 조건” 기록
+`deleted_at_ms`,  `delete_reason` : 삭제 시각, 삭제 이유
+
+그 뒤에는 검색에 유용하게 사용하기 위한 정렬된 인덱스 구조 만들기
