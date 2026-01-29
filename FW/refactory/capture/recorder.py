@@ -46,10 +46,12 @@ class Recorder:
         self.loop: Optional[GLib.MainLoop] = None
         self._stopping = False
 
-        self.fragment_path: Dict[int, str] = {}
         # 세그먼트 번호, 경로
-        self.seg_start: Dict[str, Tuple[int, str]] = {}
+        self.fragment_path: Dict[int, str] = {}
+        # path를 fid로 
+        self.path_to_fid: Dict[str, int] = {}
         # path, (시작시간, 사용자 확인용 시작 시간)
+        self.seg_start: Dict[str, Tuple[int, str]] = {}
 
     # ---------- splitmuxsink location callback ----------
     # /mnt/cctv/cam01/20260129_021000/seg_20260129T021015+0900_00003.mp4
@@ -64,6 +66,7 @@ class Recorder:
         fid = int(fragment_id)
         path = self._make_segment_path(fid) # 새 파일 경로 생성
         self.fragment_path[fid] = path # 매핑 저장
+        self.path_to_fid[path] = fid # path 를 fid로 
         st_utc = now_utc()
         self.seg_start[path] = (epoch_ms(st_utc), iso_kst(st_utc))
         return path
@@ -88,7 +91,7 @@ class Recorder:
             mode=self.mode,
             width=self.cfg.width,
             height=self.cfg.height,
-            fps=self.cfg.fps,
+            fps=self.target_fps,
             bitrate_kbps=self.cfg.bitrate_kbps,
             notes=notes,
         )
@@ -159,25 +162,27 @@ class Recorder:
             if "fragment-opened" in name:
                 # 경로 뽑고
                 loc = self._get_location_from_structure(s)
-                if loc:
-                    fid = None
-                    for k, v in self.fragment_path.items():
-                        if v == loc:
-                            fid = k
-                            break
-                    # db에 저장
-                    self._db_insert_open(fid if fid is not None else -1, loc)
-                    # 로그 남김
-                    self.log.info("Segment opened: %s", loc)
+                if not loc:
+                    self.log.warning("fragment-opened but no location field: %s", s.to_string())
+                    return
+                
+                fid = self.path_to_fid.get(loc, -1)
+                # db에 저장
+                self._db_insert_open(fid, loc)
+                # 로그 남김
+                self.log.info("Segment opened: %s", loc)
                 return
             # 세그먼트 닫힘
             if "fragment-closed" in name:
                 loc = self._get_location_from_structure(s)
-                if loc:
-                    # db에 기록 
-                    self._db_update_close(loc)
-                    # log 남김
-                    self.log.info("Segment closed: %s", loc)
+                if not loc:
+                    self.log.warning("fragment-closed but no location field: %s", s.to_string())
+                    return
+                
+                # db에 기록 
+                self._db_update_close(loc)
+                # log 남김
+                self.log.info("Segment closed: %s", loc)
                 return
 
     # ---------- lifecycle ----------
