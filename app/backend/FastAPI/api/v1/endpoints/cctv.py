@@ -3,108 +3,122 @@ from sqlmodel import Session, select
 from typing import List
 
 from database import get_session
-from models import Camera, AuditLog, User
-from schemas import CameraCreate, CameraUpdate, CameraRead
+from models import CCTV, AuditLog, User
+from schemas import CCTVCreate, CCTVUpdate, CCTVRead
 from dependencies import get_current_user, role_required
 
 router = APIRouter()
 
-@router.get("/", response_model=List[CameraRead])
-async def get_cctvs(db: Session = Depends(get_session)):
-    cameras = db.exec(select(Camera)).all()
-    # Explicitly convert to schema to use the validator
-    return [CameraRead.from_orm(c) for c in cameras]
-
-@router.get("/{db_id}", response_model=CameraRead)
-async def get_cctv(db_id: int, db: Session = Depends(get_session)):
-    camera = db.get(Camera, db_id)
-    if not camera:
-        raise HTTPException(status_code=404, detail="CCTV not found")
-    return CameraRead.from_orm(camera)
-
-@router.post("/", response_model=CameraRead)
-async def create_cctv(
-    camera_in: CameraCreate, 
+@router.get("/", response_model=List[CCTVRead])
+async def get_cctvs(
     db: Session = Depends(get_session),
     current_user: User = Depends(get_current_user)
 ):
-    # Mapping frontend names to DB names
-    existing = db.exec(select(Camera).where(Camera.camera_id == camera_in.cctv_id)).first()
+    """
+    전체 CCTV 목록을 조회합니다.
+    """
+    cctvs = db.exec(select(CCTV)).all()
+    # CCTVRead schema's from_model validator will handle the mapping
+    return [CCTVRead.from_orm(c) for c in cctvs]
+
+@router.get("/{db_id}", response_model=CCTVRead)
+async def get_cctv(
+    db_id: int, 
+    db: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    특정 CCTV의 상세 정보를 조회합니다.
+    """
+    cctv = db.get(CCTV, db_id)
+    if not cctv:
+        raise HTTPException(status_code=404, detail="CCTV를 찾을 수 없습니다.")
+    return CCTVRead.from_orm(cctv)
+
+@router.post("/", response_model=CCTVRead)
+async def create_cctv(
+    cctv_in: CCTVCreate, 
+    db: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    새로운 CCTV를 등록합니다.
+    """
+    # 중복 체크 (논리 ID 기반)
+    existing = db.exec(select(CCTV).where(CCTV.cctv_id == cctv_in.cctv_id)).first()
     if existing:
-        raise HTTPException(status_code=400, detail="CCTV ID already exists")
+        raise HTTPException(status_code=400, detail="이미 존재하는 CCTV ID입니다.")
     
-    # Manual Mapping to Model
-    camera = Camera(
-        camera_id=camera_in.cctv_id,
-        label=camera_in.name,
-        location=camera_in.location_name,
-        rtsp_url=camera_in.stream_url,
-        latitude=camera_in.latitude,
-        longitude=camera_in.longitude,
-        x_pos=camera_in.x_pos,
-        y_pos=camera_in.y_pos,
-        is_active=camera_in.is_active
+    # CCTVCreate 스키마에서 모델로 변환 (alias mapping 처리 대행)
+    # manual mapping for clarity due to aliases
+    new_cctv = CCTV(
+        cctv_id=cctv_in.cctv_id,
+        label=cctv_in.name,
+        location=cctv_in.location_name,
+        rtsp_url=cctv_in.stream_url,
+        x_pos=cctv_in.x_pos,
+        y_pos=cctv_in.y_pos,
+        is_active=cctv_in.is_active
     )
-    db.add(camera)
+    db.add(new_cctv)
     db.flush() 
 
-    # 監査ログ
+    # 감사 로그 기록
     audit = AuditLog(
         user_id=current_user.id,
         user_name=current_user.username,
         action_type="CREATE",
         resource="CCTV",
-        resource_id=camera.camera_id,
-        details=f"Created CCTV: {camera.label} ({camera.camera_id})"
+        resource_id=new_cctv.cctv_id,
+        details=f"CCTV 등록: {new_cctv.label} ({new_cctv.cctv_id})"
     )
     db.add(audit)
     db.commit()
-    db.refresh(camera)
-    return CameraRead.from_orm(camera)
+    db.refresh(new_cctv)
+    return CCTVRead.from_orm(new_cctv)
 
-@router.put("/{db_id}", response_model=CameraRead)
+@router.put("/{db_id}", response_model=CCTVRead)
 async def update_cctv(
     db_id: int, 
-    camera_in: CameraUpdate, 
+    cctv_in: CCTVUpdate, 
     db: Session = Depends(get_session),
     current_user: User = Depends(get_current_user)
 ):
-    camera = db.get(Camera, db_id)
-    if not camera:
-        raise HTTPException(status_code=404, detail="CCTV not found")
+    """
+    CCTV 정보를 수정합니다.
+    """
+    cctv = db.get(CCTV, db_id)
+    if not cctv:
+        raise HTTPException(status_code=404, detail="CCTV를 찾을 수 없습니다.")
     
-    # Update fields with mapping
-    if camera_in.name is not None:
-        camera.label = camera_in.name
-    if camera_in.location_name is not None:
-        camera.location = camera_in.location_name
-    if camera_in.stream_url is not None:
-        camera.rtsp_url = camera_in.stream_url
-    if camera_in.is_active is not None:
-        camera.is_active = camera_in.is_active
-    if camera_in.latitude is not None:
-        camera.latitude = camera_in.latitude
-    if camera_in.longitude is not None:
-        camera.longitude = camera_in.longitude
-    if camera_in.x_pos is not None:
-        camera.x_pos = camera_in.x_pos
-    if camera_in.y_pos is not None:
-        camera.y_pos = camera_in.y_pos
+    # 필드 업데이트 (alias mapping 고려)
+    if cctv_in.name is not None:
+        cctv.label = cctv_in.name
+    if cctv_in.location_name is not None:
+        cctv.location = cctv_in.location_name
+    if cctv_in.stream_url is not None:
+        cctv.rtsp_url = cctv_in.stream_url
+    if cctv_in.is_active is not None:
+        cctv.is_active = cctv_in.is_active
+    if cctv_in.x_pos is not None:
+        cctv.x_pos = cctv_in.x_pos
+    if cctv_in.y_pos is not None:
+        cctv.y_pos = cctv_in.y_pos
     
-    # 監査ログ
+    # 감사 로그 기록
     audit = AuditLog(
         user_id=current_user.id,
         user_name=current_user.username,
         action_type="UPDATE",
         resource="CCTV",
-        resource_id=camera.camera_id,
-        details=f"Updated CCTV {camera.camera_id}."
+        resource_id=cctv.cctv_id,
+        details=f"CCTV 수정: {cctv.cctv_id}"
     )
-    db.add(camera)
+    db.add(cctv)
     db.add(audit)
     db.commit()
-    db.refresh(camera)
-    return CameraRead.from_orm(camera)
+    db.refresh(cctv)
+    return CCTVRead.from_orm(cctv)
 
 @router.delete("/{db_id}")
 async def delete_cctv(
@@ -112,23 +126,25 @@ async def delete_cctv(
     db: Session = Depends(get_session),
     current_user: User = Depends(get_current_user)
 ):
-    camera = db.get(Camera, db_id)
-    if not camera:
-        raise HTTPException(status_code=404, detail="CCTV not found")
+    """
+    CCTV를 삭제합니다.
+    """
+    cctv = db.get(CCTV, db_id)
+    if not cctv:
+        raise HTTPException(status_code=404, detail="CCTV를 찾을 수 없습니다.")
     
-    cam_id = camera.camera_id
-    db.delete(camera)
+    cctv_id = cctv.cctv_id
+    db.delete(cctv)
     
-    # 監査ログ
+    # 감사 로그 기록
     audit = AuditLog(
         user_id=current_user.id,
         user_name=current_user.username,
         action_type="DELETE",
         resource="CCTV",
-        resource_id=cam_id,
-        details=f"Deleted CCTV: {cam_id}"
+        resource_id=cctv_id,
+        details=f"CCTV 삭제: {cctv_id}"
     )
     db.add(audit)
     db.commit()
-    return {"message": "CCTV deleted successfully"}
-
+    return {"message": "CCTV가 성공적으로 삭제되었습니다."}
