@@ -180,6 +180,7 @@ PY
 )
 `start_ts_ms`, `end_ts_ms` : 세그먼트 시작시간 끝시간
 `start_iso`, `end_iso`: 사람이 확인하기 쉬운 문자열
+`start_pts_ns`,`end_pts_ns` : 영상 스트림 내부 시간축에서 어디인지
 `duration_ms` : 세그먼트의 시간 (길이)
 `file_size_bytes` : 저장공간
 `mode, width, height, fps, bitrate`: 세그먼트의 “인코딩 조건” 기록
@@ -199,3 +200,29 @@ query_overlap이 핵심 - 조회의 핵심
 
 영상 검색시 닫힌 세그먼트 (녹화 완료된 세그먼트)에서만 탐색
 최신 영상은 latest_closed 함수 이용해서 검색 가능
+
+DiskStats: free_percent / free_gb 두 값을 담는 “결과 타입”
+
+disk_free_stats(path): 해당 경로가 속한 디스크의 현재 여유 공간을 계산해서 반환하는 함수
+
+## on_bus_message() GStreamer 파이프라인에서 발생하는 “이벤트/상태/에러”를 한 곳에서 받아 처리하는 콜백
+
+ERROR
+EOS
+ELEMENT(특정 엘리먼트가 올리는 커스텀 메시지: splitmuxsink fragment-opened/closed 등)
+처리
+
+## bus watch + message 콜백 연결
+파이프라인에서 ERROR/EOS/fragment-opened 같은 이벤트를 받기 위해 연결.
+
+## bus message에 대해서
+파이프라인 내부에서 발생하는 각종 이벤트/상태/오류를 외부(앱)로 전달하는 통신 채널
+
+## import gi
+gi는 PyGObject(GObject Introspection) 바인딩이고, GStreamer를 파이썬에서 쓰기 위해
+```
+gi.require_version("Gst", "1.0")
+gi.require_version("GLib", "2.0")
+from gi.repository import Gst, GLib
+```
+이거는 GStreamer(Gst)와 GLib 이벤트루프(GLib) 모듈 가져오는 거
