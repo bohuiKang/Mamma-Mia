@@ -163,3 +163,66 @@ PY
 ```
 올바른 파이프라인 문자열 생성하는지 확인
 이후 gst-launch로 파이프라인 동작 확인 완료
+
+# 3. recorder 
+
+## utils/ log.py
+프로그램 실행중 기록 하는 도구-일단 정리해봄
+
+## utils/time.py
+시간 관련 정리
+
+## db.schema.py
+`cam_id` : 카메라 id
+`session` : 녹화 실행한 구간 느낌 , 서비스 재시작 재부팅 하는 경우에 session 없으면 재시작 전/후 파일이 섞여서 추적이 어려움
+`fragment_id` : 조각난 파일 번호
+`segment_path UNIQUE` : 파일 경로 (유일키로 사용하기 좋음
+)
+`start_ts_ms`, `end_ts_ms` : 세그먼트 시작시간 끝시간
+`start_iso`, `end_iso`: 사람이 확인하기 쉬운 문자열
+`start_pts_ns`,`end_pts_ns` : 영상 스트림 내부 시간축에서 어디인지
+`duration_ms` : 세그먼트의 시간 (길이)
+`file_size_bytes` : 저장공간
+`mode, width, height, fps, bitrate`: 세그먼트의 “인코딩 조건” 기록
+`deleted_at_ms`,  `delete_reason` : 삭제 시각, 삭제 이유
+
+그 뒤에는 검색에 유용하게 사용하기 위한 정렬된 인덱스 구조 만들기
+
+## db/repo.py
+Recorder가 만든 세그먼트(mp4 파일) 정보를 SQLite segments 테이블에 넣고, 업데이트하고, 검색/삭제 후보를 뽑아주는 DB 접근 레이어(Repository)
+
+Recorder는 “GStreamer 이벤트/파일 생성”을 담당하고, Repo는 “DB에 기록/조회”를 담당해서 책임을 분리한 구조.
+
+- repo에 self.conn.execute에 INSERT OR IGNORE인데 
+OR IGNORE인 이유 segment_path가 UNIQUE라서 중복 insert 시 오류가 날 수 있음 -> 이때 서비스가 죽지 않게 하는 방어로 작용 
+
+query_overlap이 핵심 - 조회의 핵심
+
+영상 검색시 닫힌 세그먼트 (녹화 완료된 세그먼트)에서만 탐색
+최신 영상은 latest_closed 함수 이용해서 검색 가능
+
+DiskStats: free_percent / free_gb 두 값을 담는 “결과 타입”
+
+disk_free_stats(path): 해당 경로가 속한 디스크의 현재 여유 공간을 계산해서 반환하는 함수
+
+## on_bus_message() GStreamer 파이프라인에서 발생하는 “이벤트/상태/에러”를 한 곳에서 받아 처리하는 콜백
+
+ERROR
+EOS
+ELEMENT(특정 엘리먼트가 올리는 커스텀 메시지: splitmuxsink fragment-opened/closed 등)
+처리
+
+## bus watch + message 콜백 연결
+파이프라인에서 ERROR/EOS/fragment-opened 같은 이벤트를 받기 위해 연결.
+
+## bus message에 대해서
+파이프라인 내부에서 발생하는 각종 이벤트/상태/오류를 외부(앱)로 전달하는 통신 채널
+
+## import gi
+gi는 PyGObject(GObject Introspection) 바인딩이고, GStreamer를 파이썬에서 쓰기 위해
+```
+gi.require_version("Gst", "1.0")
+gi.require_version("GLib", "2.0")
+from gi.repository import Gst, GLib
+```
+이거는 GStreamer(Gst)와 GLib 이벤트루프(GLib) 모듈 가져오는 거
