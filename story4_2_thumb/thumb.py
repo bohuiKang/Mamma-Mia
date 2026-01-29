@@ -58,27 +58,54 @@ def load_meta(meta_path: Path) -> dict:
 
 
 def _compute_offsets_ms(meta: dict) -> Tuple[int, int, int]:
-    # required fields
-    for k in ("clip_start_ts_ms", "clip_end_ts_ms", "event_start_ts_ms"):
+    """
+    Return (clip_duration_ms, target_offset_ms, center_offset_ms).
+
+    Legacy meta:
+      - clip_start_ts_ms/clip_end_ts_ms are epoch ms
+      - event_start_ts_ms is epoch ms
+      -> target is event_start relative to clip_start (clamped)
+
+    SSOT v1 meta:
+      - clip_src_start_msec/clip_src_end_msec are *source timeline* msec
+      - event_* are epoch ms (not comparable to source timeline)
+      -> target falls back to center
+    """
+    # Legacy path: epoch timeline comparable
+    if "clip_start_ts_ms" in meta and "clip_end_ts_ms" in meta and "event_start_ts_ms" in meta:
+        clip_start = int(meta["clip_start_ts_ms"])
+        clip_end = int(meta["clip_end_ts_ms"])
+        event_start = int(meta["event_start_ts_ms"])
+        clip_dur = clip_end - clip_start
+        if clip_dur <= 0:
+            raise ValueError(
+                f"invalid clip range: clip_end_ts_ms({clip_end}) <= clip_start_ts_ms({clip_start})"
+            )
+
+        target = event_start - clip_start
+        if target < 0:
+            target = 0
+        if target > clip_dur:
+            target = clip_dur
+
+        center = clip_dur // 2
+        return clip_dur, target, center
+
+    # SSOT v1 fallback: source-timeline window (event epoch vs source timeline not comparable)
+    for k in ("clip_src_start_msec", "clip_src_end_msec"):
         if k not in meta:
             raise ValueError(f"meta missing required field: {k}")
 
-    clip_start = int(meta["clip_start_ts_ms"])
-    clip_end = int(meta["clip_end_ts_ms"])
-    event_start = int(meta["event_start_ts_ms"])
-
+    clip_start = int(meta["clip_src_start_msec"])
+    clip_end = int(meta["clip_src_end_msec"])
     if clip_end <= clip_start:
-        raise ValueError(f"invalid clip range: clip_end_ts_ms({clip_end}) <= clip_start_ts_ms({clip_start})")
+        raise ValueError(
+            f"invalid clip range: clip_src_end_msec({clip_end}) <= clip_src_start_msec({clip_start})"
+        )
 
     clip_dur = clip_end - clip_start
-    target = event_start - clip_start
-    # clamp into [0, clip_dur]
-    if target < 0:
-        target = 0
-    if target > clip_dur:
-        target = clip_dur
-
     center = clip_dur // 2
+    target = center
     return clip_dur, target, center
 
 
@@ -178,6 +205,11 @@ def make_thumb(event_dir: str | Path, overwrite: bool = True) -> ThumbResult:
     try:
         meta = load_meta(meta_path)
         _, target_ms, center_ms = _compute_offsets_ms(meta)
+        # clamp negative offsets (SSOT v1 may have -1 when source msec is unavailable)
+        if target_ms < 0:
+            target_ms = 0
+        if center_ms < 0:
+            center_ms = 0
     except Exception as e:
         return ThumbResult(False, thumb_path, "none", 0, str(e))
 

@@ -7,6 +7,7 @@ from typing import Optional
 from story5_2_upload.upload_queue.io import UploadQueuePaths, move_dir_atomic_overwrite, now_ts, read_json, write_json_atomic, remove_dir_tree
 from story5_2_upload.upload_queue.state_machine import enqueue_from_done_event, UPLOAD_QUEUE_JSON
 from story5_2_upload.upload_queue.uploader_mock import MockUploader
+from story5_2_upload.upload_queue.uploader_http import HttpUploader, HttpUploaderConfig
 
 
 MAX_ATTEMPTS_DEFAULT = 3
@@ -34,7 +35,7 @@ def mark_attempt(job_dir: Path, *, status: str, attempts: int, error_type: Optio
     write_json_atomic(qpath, rec)
 
 
-def run_once(upload_root: Path, mode: str, fail_times: int, max_attempts: int) -> int:
+def run_once(upload_root: Path, mode: str, fail_times: int, max_attempts: int, *, endpoint: str = "", token: str = "") -> int:
     paths = UploadQueuePaths(upload_root)
     paths.ensure()
 
@@ -50,8 +51,15 @@ def run_once(upload_root: Path, mode: str, fail_times: int, max_attempts: int) -
     rec = read_json(qpath)
     attempts = int(rec.get("attempts", 0))
 
-    uploader = MockUploader(mode=mode, fail_times=fail_times)
-    result = uploader.upload_event_dir(uploading_dir, attempts_so_far=attempts)
+        # uploader 선택: mock(기본) / http
+    if mode == "http":
+        if not endpoint:
+            raise ValueError("--endpoint is required when --mode=http")
+        uploader = HttpUploader(HttpUploaderConfig(endpoint=endpoint, token=token))
+        result = uploader.upload_event_dir(uploading_dir, attempts_so_far=attempts)
+    else:
+        uploader = MockUploader(mode=mode, fail_times=fail_times)
+        result = uploader.upload_event_dir(uploading_dir, attempts_so_far=attempts)
 
     # success
     if result.ok:
@@ -88,9 +96,11 @@ def run_once(upload_root: Path, mode: str, fail_times: int, max_attempts: int) -
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out_root", type=str, default="outputs/upload_queue")
-    ap.add_argument("--mode", type=str, default="success", choices=["success", "flaky", "http4xx", "http5xx"])
+    ap.add_argument("--mode", type=str, default="success", choices=["success", "flaky", "http4xx", "http5xx", "http"])
     ap.add_argument("--fail_times", type=int, default=0)
     ap.add_argument("--max_attempts", type=int, default=MAX_ATTEMPTS_DEFAULT)
+    ap.add_argument("--endpoint", type=str, default="", help="Central upload endpoint (mode=http)")
+    ap.add_argument("--token", type=str, default="", help="Bearer token (mode=http)")
 
     ap.add_argument("--enqueue_from_done", type=str, default=None, help="outputs/queue/done")
     ap.add_argument("--event_id", type=str, default=None, help="event id folder name under done/")
@@ -105,7 +115,7 @@ def main():
         dst = enqueue_from_done_event(event_id=args.event_id, done_event_dir=done_event_dir, upload_root=upload_root)
         print(f"[enqueue] {args.event_id} -> {dst}")
 
-    did = run_once(upload_root=upload_root, mode=args.mode, fail_times=args.fail_times, max_attempts=args.max_attempts)
+    did = run_once(upload_root=upload_root, mode=args.mode, fail_times=args.fail_times, max_attempts=args.max_attempts, endpoint=args.endpoint, token=args.token)
     if did == 0:
         print("[run_once] no pending job")
     else:
