@@ -13,7 +13,7 @@ from gi.repository import Gst, GLib
 from config import Config
 from db.schema import init_db
 from db.repo import SegmentRepo
-from gst.pipelines import detect_mode_v4l2, build_record_pipeline, resolve_mode
+from gst.pipelines import build_record_pipeline, resolve_mode
 from maintenance.cleanup import enforce_retention, enforce_disk_safety
 from utils.time import now_kst, now_utc, iso_kst, epoch_ms
 from utils.log import get_logger
@@ -37,6 +37,7 @@ class Recorder:
         
         # mode 확정
         self.mode = resolve_mode(cfg)
+        self.target_fps = cfg.raw_fps if self.mode == "raw" else cfg.fps
 
         self.pipeline_str = build_record_pipeline(cfg, session_dir=self.session_dir, mode=self.mode)
 
