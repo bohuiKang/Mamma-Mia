@@ -6,9 +6,8 @@ from pathlib import Path
 start_time = time.time()  # 시작 시간 기록
 
 
-
 # 로컬 모델 경로
-local_path = "C:/Users/SSAFY/Desktop/14th/S14P11B101/models/siglip2-base"
+local_path = "../../models/siglip2-base"
 
 print(f"--- 로컬 모델 로딩 시작 ---")
 
