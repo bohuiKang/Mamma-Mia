@@ -205,8 +205,10 @@ class EventClipSession:
             self.meta.ingest_ts_ms = int(time.time() * 1000)
 
         # event epoch range
-        self.meta.event_start_ts_ms = int(self.meta.start_ts_ms)
-        self.meta.event_end_ts_ms = int(self.meta.end_ts_ms)
+        if int(self.meta.event_start_ts_ms) < 0:
+            self.meta.event_start_ts_ms = int(self.meta.start_ts_ms)
+        if int(self.meta.event_end_ts_ms) < 0:
+            self.meta.event_end_ts_ms = int(self.meta.end_ts_ms)
 
         # clip window in source timeline (msec)
         self.meta.clip_src_start_msec = int(self.meta.source_window_start_msec)

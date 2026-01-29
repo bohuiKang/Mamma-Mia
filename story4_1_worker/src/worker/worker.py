@@ -46,8 +46,10 @@ def _load_meta(event_dir: Path) -> Dict[str, Any]:
 
     # NOTE: 현재 워커는 clip 기반 처리(legacy/현 파이프라인) 가정.
     # priority=1 thumb-only를 도입하면 여기 정책을 완화해야 함.
-    if not (event_dir / "clip.mp4").exists():
-        raise FileNotFoundError("clip.mp4 missing")
+    prio = int(meta.get('priority', 1) or 1)
+    if prio == 2:
+        if not (event_dir / 'clip.mp4').exists():
+            raise FileNotFoundError('clip.mp4 missing (priority=2)')
 
     return meta
 

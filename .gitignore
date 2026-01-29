@@ -157,3 +157,4 @@ __pycache__/
 
 # outputs
 outputs/
+story4_1_worker/queue/
