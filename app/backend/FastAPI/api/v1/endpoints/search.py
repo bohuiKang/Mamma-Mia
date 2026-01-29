@@ -21,8 +21,8 @@ async def create_search_session(
     새로운 검색 세션을 생성하고 검색 로그를 기록합니다.
     """
     # 프론트엔드에서 제공하는 다양한 키(raw_text, prompt 등)에서 데이터 추출
-    prompt = search_in.raw_text or search_in.prompt
-    cameras = search_in.cctv_ids or search_in.cameras or []
+    prompt = search_in.prompt or search_in.raw_text
+    cctv_ids = search_in.cctvs or search_in.cctv_ids or []
     start_time_str = search_in.start_time
     end_time_str = search_in.end_time
     
@@ -32,7 +32,6 @@ async def create_search_session(
         try:
             start_time = datetime.fromisoformat(start_time_str.replace('Z', '+00:00'))
         except ValueError:
-            # 시간 형식이 올바르지 않을 경우 무시
             pass
             
     end_time = None
@@ -48,7 +47,7 @@ async def create_search_session(
         search_id=session_id,
         user_id=current_user.id,
         prompt=prompt,
-        cameras=cameras,
+        cctvs=cctv_ids,
         search_start_time=start_time,
         search_end_time=end_time,
         status="completed"
@@ -84,16 +83,14 @@ async def get_search_history(
     sessions = db.exec(statement).all()
     
     # 프론트엔드(특히 store.ts)에서 요구하는 데이터 구조로 변환
-    # 데이터베이스 모델에는 'cameras'로 저장되어 있으나, 프론트엔드는 'filters' 객체 내의 'cctv_ids'를 기대함
     results = []
     for s in sessions:
         s_dict = s.dict()
         s_dict["filters"] = {
-            "cctv_ids": s.cameras,
+            "cctv_ids": s.cctvs,
             "start_time": s.search_start_time.isoformat() if s.search_start_time else None,
             "end_time": s.search_end_time.isoformat() if s.search_end_time else None
         }
         results.append(s_dict)
         
     return results
-

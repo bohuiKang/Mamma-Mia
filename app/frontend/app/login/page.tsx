@@ -21,12 +21,9 @@ export default function LoginPage() {
         setError("");
 
         try {
-            const formData = new URLSearchParams();
-            formData.append("username", username);
-            formData.append("password", password);
-
-            const res: any = await api.post('/api/v1/auth/login', formData, {
-                headers: { 'Content-Type': 'application/x-www-form-urlencoded' }
+            const res: any = await api.post('/api/v1/auth/login', {
+                username,
+                password
             });
 
             const { access_token, user } = res;
