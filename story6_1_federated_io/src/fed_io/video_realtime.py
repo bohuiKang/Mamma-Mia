@@ -4,15 +4,17 @@ import json
 import time
 from dataclasses import dataclass, asdict
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Optional
+
+from story2_1_io.src.io.frame_source import FrameSource, SourceConfig
+from story2_1_io.src.io.scheduler import ScheduleConfig
+from story2_2_yolo.src.yolo.yolo_runner import YoloRunner, YoloConfig
 
 
 @dataclass(frozen=True)
 class RealtimeVideoInferConfig:
     seconds: float = 10.0
     fps: float = 5.0
-
-    # YOLO runner config
     backend: str = "ultralytics"
     imgsz: int = 640
     conf: float = 0.25
@@ -69,10 +71,6 @@ def infer_video_realtime(
     """
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
-    from story2_1_io.src.io.frame_source import FrameSource, SourceConfig
-    from story2_1_io.src.io.scheduler import ScheduleConfig
-    from story2_2_yolo.src.yolo.yolo_runner import YoloRunner, YoloConfig
-
     src = FrameSource(
         SourceConfig(uri=uri),
         ScheduleConfig(target_fps=cfg.fps),
@@ -117,7 +115,6 @@ def infer_video_realtime(
             }
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
 
-            # count
             try:
                 n_dets += len(dets) if dets is not None else 0
             except Exception:
