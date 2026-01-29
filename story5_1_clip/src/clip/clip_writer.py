@@ -1,13 +1,16 @@
 from __future__ import annotations
+
 from dataclasses import dataclass, asdict
 from pathlib import Path
 from typing import Optional, List
 
 import json
+import time
 import cv2
 import numpy as np
 
 from story5_1_clip.src.clip.ring_buffer import FrameItem
+
 
 def _to_msec(it: FrameItem, fallback_fps: float) -> int:
     """
@@ -28,12 +31,12 @@ def _to_msec(it: FrameItem, fallback_fps: float) -> int:
 
 @dataclass
 class ClipMeta:
+    # ids
     event_id: str
     track_id: int
-
-
     camera_id: str
-    # pipeline time (wall-clock epoch ms) - informational
+
+    # pipeline time (wall-clock epoch ms) - informational (legacy fields kept)
     start_ts_ms: int
     end_ts_ms: int
     pre_ms: int
@@ -42,7 +45,7 @@ class ClipMeta:
     reason: str
     frames_seen: int
 
-    # bbox
+    # bbox (legacy: xyxy in pixel space)
     x1: float
     y1: float
     x2: float
@@ -68,7 +71,7 @@ class ClipMeta:
     source_window_start_pos_frames: int = -1
     source_window_end_pos_frames: int = -1
 
-    # story 3-3 (text matching) - optional
+    # story 3-3 (text matching) - optional (legacy kept)
     text_query: str = ""
     text_filter_enabled: bool = False
     text_raw: float = 0.0
@@ -76,13 +79,34 @@ class ClipMeta:
     text_hit: int = 0
     text_passed: bool = False
 
-    # SSOT meta v1
+    # ===== SSOT meta v1 (new fields) =====
     schema_version: str = "v1"
-    camera_id: str = "cam-unknown"
+
+    # request/group id (search session)
+    search_id: str = "search-unknown"
+    # 1=real-time, 2=history
+    priority: int = 1
+
+    # ingestion time (epoch ms)
+    ingest_ts_ms: int = -1
+
+    # event range (epoch ms)
     event_start_ts_ms: int = -1
     event_end_ts_ms: int = -1
-    clip_start_ts_ms: int = -1
-    clip_end_ts_ms: int = -1
+
+    # clip window in *source timeline* (msec)
+    clip_src_start_msec: int = -1
+    clip_src_end_msec: int = -1
+
+    # storage refs (central/redis/worker will interpret via storage_type)
+    storage_type: str = "filesystem"  # "filesystem" | "redis" ...
+    image_ref: str = ""              # optional representative image path/key
+    video_ref: str = ""              # clip.mp4 path/key
+    meta_ref: str = ""               # optional per-frame timeline json path/key
+
+    # bbox contract hints (so downstream doesn't guess)
+    bbox_format: str = "xyxy_px"
+    bbox_norm: str = "none"
 
 
 @dataclass
@@ -173,41 +197,45 @@ class EventClipSession:
         if self._last_pos_frames is not None:
             self.meta.source_window_end_pos_frames = int(self._last_pos_frames)
 
-        # --- SSOT meta v1 finalize (derived from legacy fields) ---
+        # ===== SSOT meta v1 finalize =====
         self.meta.schema_version = "v1"
-        if not getattr(self.meta, "camera_id", None):
-            self.meta.camera_id = "cam-unknown"
 
-        # event range
-        if getattr(self.meta, "event_start_ts_ms", -1) < 0:
-            self.meta.event_start_ts_ms = int(self.meta.start_ts_ms)
-        if getattr(self.meta, "event_end_ts_ms", -1) < 0:
-            self.meta.event_end_ts_ms = int(self.meta.end_ts_ms)
+        # ingest time
+        if self.meta.ingest_ts_ms < 0:
+            self.meta.ingest_ts_ms = int(time.time() * 1000)
 
-        # clip(window) range (rebuild key)
-        if getattr(self.meta, "clip_start_ts_ms", -1) < 0:
-            self.meta.clip_start_ts_ms = int(self.meta.source_window_start_msec)
-        if getattr(self.meta, "clip_end_ts_ms", -1) < 0:
-            self.meta.clip_end_ts_ms = int(self.meta.source_window_end_msec)
-        # --- end v1 finalize ---
+        # event epoch range
+        self.meta.event_start_ts_ms = int(self.meta.start_ts_ms)
+        self.meta.event_end_ts_ms = int(self.meta.end_ts_ms)
 
+        # clip window in source timeline (msec)
+        self.meta.clip_src_start_msec = int(self.meta.source_window_start_msec)
+        self.meta.clip_src_end_msec = int(self.meta.source_window_end_msec)
+
+        # default storage refs
+        if self.meta.storage_type == "filesystem":
+            if not self.meta.video_ref:
+                self.meta.video_ref = self.mp4_path.as_posix()
+            # meta_ref는 priority=2에서만 생성할 수 있으니 기본은 빈 값 유지
+
+        # ===== write meta.json =====
         if self.cfg.save_meta:
+            meta = asdict(self.meta)
+
+            # require camera_id (no empty)
+            if not meta.get("camera_id"):
+                raise ValueError("meta.json missing required field: camera_id")
+
+            with open(self.meta_path, "w", encoding="utf-8") as f:
+                json.dump(meta, f, ensure_ascii=False, indent=2)
+            # ===== thumbnail (best-effort) =====
+            try:
+                from story4_2_thumb.auto_make_thumb import try_make_thumb_and_patch_meta
+                try_make_thumb_and_patch_meta(str(self.dir))
+            except Exception:
+                pass
 
 
-              meta = asdict(self.meta)
-
-              # SSOT(v1): require camera_id (no fallback)
-              if not meta.get("camera_id"):
-                  raise ValueError("meta.json missing required field: camera_id")
-
-              # SSOT(v1): event vs clip time range (pre/post included in clip)
-              meta["event_start_ts_ms"] = int(meta["start_ts_ms"])
-              meta["event_end_ts_ms"] = int(meta["end_ts_ms"])
-              meta["clip_start_ts_ms"] = int(meta["start_ts_ms"]) - int(meta.get("pre_ms", 0))
-              meta["clip_end_ts_ms"] = int(meta["end_ts_ms"]) + int(meta.get("post_ms", 0))
-
-              with open(self.meta_path, "w", encoding="utf-8") as f:
-                  json.dump(meta, f, ensure_ascii=False, indent=2)
 class EventClipWriter:
     def __init__(self, cfg: ClipConfig):
         self.cfg = cfg
@@ -231,3 +259,4 @@ class EventClipWriter:
         sess.write_frames(post_frames)
         sess.close()
         self.active.pop(event_id, None)
+    
