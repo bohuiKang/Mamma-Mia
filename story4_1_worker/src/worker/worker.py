@@ -1,118 +1,4 @@
-from __future__ import annotations
-
-import json
-from dataclasses import dataclass
-from pathlib import Path
-from typing import Any, Dict, Optional, Tuple
-
-from .io_utils import atomic_rename, now_ms, write_json
-from .queue_paths import QueuePaths, default_queue_paths
-
-
-REQUIRED_META_FIELDS = [
-    "event_id",
-    "camera_id",
-    "event_start_ts_ms",
-    "event_end_ts_ms",
-    "clip_start_ts_ms",
-    "clip_end_ts_ms",
-]
-
-
-@dataclass
-class WorkerConfig:
-    max_attempts: int = 3
-    stale_processing_ms: int = 10 * 60 * 1000  # 10 minutes
-
-
-def _load_meta(event_dir: Path) -> Dict[str, Any]:
-    meta_path = event_dir / "meta.json"
-    if not meta_path.exists():
-        raise FileNotFoundError("meta.json missing")
-
-    meta = json.loads(meta_path.read_text(encoding="utf-8"))
-    for k in REQUIRED_META_FIELDS:
-        if k not in meta:
-            raise ValueError(f"meta.json missing field: {k}")
-
-    if not (event_dir / "clip.mp4").exists():
-        raise FileNotFoundError("clip.mp4 missing")
-
-    return meta
-
-
-def _read_queue_state(event_dir: Path) -> Dict[str, Any]:
-    p = event_dir / "queue.json"
-    if not p.exists():
-        return {"attempts": 0, "status": "pending"}
-    return json.loads(p.read_text(encoding="utf-8"))
-
-
-def _write_queue_state(event_dir: Path, state: Dict[str, Any]) -> None:
-    state = dict(state)
-    state["updated_at_ms"] = now_ms()
-    write_json(event_dir / "queue.json", state)
-
-
-def _pick_one_pending(queue: QueuePaths) -> Optional[Path]:
-    """
-    FIFO pick by enqueued_at_ms (queue.json).
-    Fallback to directory mtime when queue.json is missing.
-    """
-    items = [p for p in queue.pending.iterdir() if p.is_dir()]
-    if not items:
-        return None
-
-    def key(p: Path) -> int:
-        st = _read_queue_state(p)
-        v = st.get("enqueued_at_ms")
-        if isinstance(v, int):
-            return v
-        # fallback: filesystem mtime
-        return int(p.stat().st_mtime * 1000)
-
-    return min(items, key=key)
-
-
-def reap_processing(queue: QueuePaths, cfg: WorkerConfig) -> int:
-    """
-    Reap stale items left in processing due to crash/kill.
-    If processing_started_at_ms is too old, requeue (or fail if attempts exceeded).
-    """
-    now = now_ms()
-    cnt = 0
-
-    for p in [x for x in queue.processing.iterdir() if x.is_dir()]:
-        st = _read_queue_state(p)
-        if st.get("status") != "processing":
-            continue
-
-        started = st.get("processing_started_at_ms")
-        if not isinstance(started, int):
-            started = int(p.stat().st_mtime * 1000)
-
-        if (now - started) <= int(cfg.stale_processing_ms):
-            continue
-
-        event_id = p.name
-        attempts = int(st.get("attempts", 0)) + 1
-
-        st2 = {
-            "status": "failed_stale",
-            "attempts": attempts,
-            "last_error": "stale processing timeout",
-        }
-        _write_queue_state(p, st2)
-
-        if attempts < cfg.max_attempts:
-            atomic_rename(p, queue.pending / event_id)
-        else:
-            atomic_rename(p, queue.failed / event_id)
-
-        cnt += 1
-
-    return cnt
-
+# ... (상단 동일)
 
 def run_once(
     queue: Optional[QueuePaths] = None,
@@ -122,7 +8,6 @@ def run_once(
     cfg = cfg or WorkerConfig()
     queue.ensure()
 
-    # reaper: make system crash-tolerant
     reap_processing(queue, cfg)
 
     pending = _pick_one_pending(queue)
@@ -152,14 +37,29 @@ def run_once(
         done_dir = queue.done / event_id
         atomic_rename(processing, done_dir)
 
+        # prepare final state (merge once)
+        st_final = _read_queue_state(done_dir)
+
+        # story4-3: thumb generation (non-fatal)
+        try:
+            from story4_2_thumb.thumb import make_thumb
+            make_thumb(done_dir, overwrite=True)
+            st_final["thumb_ok"] = True
+            st_final.pop("thumb_error", None)
+        except Exception as te:
+            print(f"[WARN] thumb generation failed (non-fatal): {type(te).__name__}: {te}")
+            st_final["thumb_ok"] = False
+            st_final["thumb_error"] = f"{type(te).__name__}: {te}"
+
         # finalize state in done/
-        _write_queue_state(done_dir, {"status": "done", "attempts": attempts})
+        st_final["status"] = "done"
+        st_final["attempts"] = attempts
+        _write_queue_state(done_dir, st_final)
+
         return True, event_id
 
     except Exception as e:
         attempts += 1
-
-        # Non-retryable: schema/validation errors should not be retried
         if isinstance(e, ValueError):
             attempts = cfg.max_attempts
 

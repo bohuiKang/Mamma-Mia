@@ -16,6 +16,15 @@ def _print_state(event_id: str) -> None:
         if p.exists():
             obj = json.loads(p.read_text(encoding="utf-8"))
             print(f"[state:{bucket}] {obj}")
+
+            # story4-3: thumb check (non-fatal)
+            if bucket == "done":
+                thumb = q.root / "done" / event_id / "thumb.jpg"
+                if thumb.exists():
+                    print(f"[thumb] OK: {thumb}")
+                else:
+                    print("[thumb] MISSING (non-fatal)")
+
             return
     print("[state] queue.json not found in any bucket")
 
