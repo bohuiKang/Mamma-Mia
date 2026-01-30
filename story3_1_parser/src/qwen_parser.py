@@ -4,43 +4,37 @@ import json
 import os
 import re
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Optional
 
-import torch
-from transformers import AutoTokenizer, AutoModelForCausalLM
+from llama_cpp import Llama
 
-from prompts import SYSTEM_PROMPT, WHITELIST_KEYS
-from normalize import normalize_value
-from validate import load_schema, validate_or_raise
-
-from dotenv import load_dotenv
-load_dotenv(dotenv_path=".env")
+from .prompts import SYSTEM_PROMPT, WHITELIST_KEYS
+from .normalize import normalize_value
+from .validate import load_schema, validate_or_raise
 
 
-# =========================
-# Jetson-specific safeguard
-# =========================
-def _disable_hf_warmup_if_jetson():
-    """
-    Hugging Face caching allocator warmup can crash on Jetson (NvMap ENOMEM).
-    Disable it only on Jetson/ARM to keep desktop/server behavior unchanged.
-    """
-    if os.uname().machine == "aarch64":
-        import transformers.modeling_utils as mu
-        mu.caching_allocator_warmup = lambda *args, **kwargs: None
+# -------------------------
+# Defaults (stable paths)
+# -------------------------
+DEFAULT_MODEL_PATH = os.environ.get(
+    "QWEN_MODEL_PATH",
+    "models/gguf/qwen2-1_5b-instruct-q4_k_m.gguf",
+)
 
-
-DEFAULT_MODEL_PATH = os.environ.get("QWEN_MODEL_PATH", "models/Qwen2-1.5B-Instruct")
-DEFAULT_SCHEMA_PATH = os.environ.get("QWEN_SCHEMA_PATH", "story3_1_parser/schema_v1.json")
+DEFAULT_SCHEMA_PATH = os.environ.get(
+    "QWEN_SCHEMA_PATH",
+    str(Path(__file__).resolve().parents[1] / "schema_v1.json"),  # story3_1_parser/schema_v1.json
+)
 
 FENCE_JSON_RE = re.compile(r"```json\s*(\{.*?\})\s*```", re.S)
-JSON_TAG_RE   = re.compile(r"<JSON>\s*(\{.*?\})\s*</JSON>", re.S)
+JSON_TAG_RE = re.compile(r"<JSON>\s*(\{.*?\})\s*</JSON>", re.S)
 
 # ---- Quality guards (key/value compatibility) ----
-COLOR_SET = {"red","black","white","blue","green","yellow","gray","brown","pink","purple","orange"}
-TYPE_SET  = {"hoodie","coat","jacket","shirt","pants","jeans","shorts","skirt"}
-ITEM_SET  = {"bag","backpack","hat","umbrella","phone"}
-AGE_SET   = {"child","adult","elder"}
+COLOR_SET = {"red", "black", "white", "blue", "green", "yellow", "gray", "brown", "pink", "purple", "orange"}
+TYPE_SET = {"hoodie", "coat", "jacket", "shirt", "pants", "jeans", "shorts", "skirt"}
+ITEM_SET = {"bag", "backpack", "hat", "umbrella", "phone"}
+AGE_SET = {"child", "adult", "elder"}
 
 
 @dataclass
@@ -51,33 +45,42 @@ class ParserResult:
 
 
 class QwenParser:
+    """
+    Qwen DSL parser (GGUF via llama.cpp).
+
+    - model_path: GGUF path
+    - n_ctx/n_threads/n_gpu_layers: llama.cpp runtime tuning
+    - verbose: llama.cpp logs
+    """
+
     def __init__(
         self,
         model_path: str = DEFAULT_MODEL_PATH,
         schema_path: str = DEFAULT_SCHEMA_PATH,
+        *,
+        n_ctx: int = 1024,
+        n_threads: int = 6,
+        n_gpu_layers: int = 999,
+        verbose: bool = False,
     ):
-        _disable_hf_warmup_if_jetson()
-
         self.model_path = model_path
         self.schema_path = schema_path
         self.schema = load_schema(schema_path)
 
-        self.tokenizer = AutoTokenizer.from_pretrained(
-            model_path,
-            trust_remote_code=True
+        if not Path(model_path).exists():
+            raise ValueError(f"Model path does not exist: {model_path}")
+
+        # llama.cpp GGUF runtime
+        self.llm = Llama(
+            model_path=model_path,
+            n_ctx=n_ctx,
+            n_threads=n_threads,
+            n_gpu_layers=n_gpu_layers,
+            verbose=verbose,
         )
 
-        self.model = AutoModelForCausalLM.from_pretrained(
-            model_path,
-            device_map="auto",
-            trust_remote_code=True,
-            low_cpu_mem_usage=True,
-            torch_dtype=torch.float16,
-        )
-        self.model.eval()
-
-    def _build_chat_prompt(self, raw_text: str) -> str:
-        user = f"""Parse the following input into the JSON schema.
+    def _build_user_prompt(self, raw_text: str) -> str:
+        return f"""Parse the following input into the JSON schema.
 Return ONLY one JSON object wrapped exactly like:
 <JSON>...</JSON>
 
@@ -87,32 +90,20 @@ IMPORTANT:
 
 Input: {raw_text}
 """
-        messages = [
-            {"role": "system", "content": SYSTEM_PROMPT},
-            {"role": "user", "content": user},
-        ]
 
-        if hasattr(self.tokenizer, "apply_chat_template"):
-            return self.tokenizer.apply_chat_template(
-                messages, tokenize=False, add_generation_prompt=True
-            )
-        return SYSTEM_PROMPT + "\n\n" + user
-
-    @torch.no_grad()
-    def _generate(self, prompt: str, max_new_tokens: int = 192) -> str:
-        inputs = self.tokenizer(prompt, return_tensors="pt").to(self.model.device)
-        out = self.model.generate(
-            **inputs,
-            max_new_tokens=max_new_tokens,
-            do_sample=False,
-            temperature=None,
-            top_p=None,
-            top_k=None,
-            use_cache=True,
-            eos_token_id=self.tokenizer.eos_token_id,
-            pad_token_id=self.tokenizer.eos_token_id,
+    def _generate(self, raw_text: str, max_tokens: int = 192) -> str:
+        # use chat completion to respect chat_template in gguf metadata
+        out = self.llm.create_chat_completion(
+            messages=[
+                {"role": "system", "content": SYSTEM_PROMPT},
+                {"role": "user", "content": self._build_user_prompt(raw_text)},
+            ],
+            max_tokens=max_tokens,
+            temperature=0.0,
+            # Qwen2 GGUF commonly uses <|im_end|> as end marker
+            stop=["<|im_end|>"],
         )
-        return self.tokenizer.decode(out[0], skip_special_tokens=True)
+        return out["choices"][0]["message"]["content"]
 
     # ---- robust JSON candidate extraction ----
     def _try_parse_brace_balanced(self, text: str, start: int) -> Optional[dict]:
@@ -221,27 +212,56 @@ Input: {raw_text}
             # --------------------------
             # Quality: key/value sanity
             # --------------------------
-            if key.endswith(".color"):
-                if val_norm not in COLOR_SET:
-                    notes.append(f"dropped_invalid_color:{val_norm}")
-                    continue
+            if key.endswith(".color") and val_norm not in COLOR_SET:
+                notes.append(f"dropped_invalid_color:{val_norm}")
+                continue
 
-            if key.endswith(".type"):
-                if val_norm not in TYPE_SET:
-                    notes.append(f"dropped_invalid_type:{val_norm}")
-                    continue
+            if key.endswith(".type") and val_norm not in TYPE_SET:
+                notes.append(f"dropped_invalid_type:{val_norm}")
+                continue
 
-            if key == "item":
-                if val_norm not in ITEM_SET:
-                    notes.append(f"dropped_invalid_item:{val_norm}")
-                    continue
+            if key == "item" and val_norm not in ITEM_SET:
+                notes.append(f"dropped_invalid_item:{val_norm}")
+                continue
 
-            if key == "age_hint":
-                if val_norm not in AGE_SET:
-                    notes.append(f"dropped_invalid_age:{val_norm}")
-                    continue
+            if key == "age_hint" and val_norm not in AGE_SET:
+                notes.append(f"dropped_invalid_age:{val_norm}")
+                continue
 
             fixed.append({"type": ctype, "key": key, "op": op, "value": val_norm})
+
+        obj["clauses"] = fixed[:12]
+
+        # --------------------------
+        # Raw-text salvage (NO inference)
+        # - If input explicitly contains a known token but model placed it wrongly,
+        #   salvage it into the correct key.
+        # --------------------------
+        raw_l = (raw_text or "").lower()
+
+        def _has_key(k: str) -> bool:
+            return any(isinstance(x, dict) and x.get("key") == k for x in obj.get("clauses", []))
+
+        # salvage type tokens -> top.type / bottom.type (only if explicitly present)
+        for tt in TYPE_SET:
+            if tt in raw_l:
+                # pick top.type by default (safer for "shirt/hoodie/coat/jacket")
+                if tt in {"pants","jeans","shorts","skirt"}:
+                    if not _has_key("bottom.type"):
+                        fixed.append({"type": "should", "key": "bottom.type", "op": "eq", "value": tt})
+                else:
+                    if not _has_key("top.type"):
+                        fixed.append({"type": "should", "key": "top.type", "op": "eq", "value": tt})
+
+        # salvage color tokens -> prefer top.color unless bottom-word exists
+        for cc in COLOR_SET:
+            if cc in raw_l:
+                if ("pants" in raw_l or "jeans" in raw_l or "shorts" in raw_l or "skirt" in raw_l) and not _has_key("bottom.color"):
+                    # still no inference: only add if color exists in raw_text (it does)
+                    fixed.append({"type": "should", "key": "bottom.color", "op": "eq", "value": cc})
+                elif not _has_key("top.color"):
+                    fixed.append({"type": "should", "key": "top.color", "op": "eq", "value": cc})
+
 
         obj["clauses"] = fixed[:12]
 
@@ -259,26 +279,24 @@ Input: {raw_text}
         attempts = 0
         last_text = ""
 
-        prompt = self._build_chat_prompt(raw_text)
-
+        # 1st try
         attempts += 1
-        last_text = self._generate(prompt)
+        last_text = self._generate(raw_text)
         try:
             obj = self._extract_json(last_text)
         except Exception:
             obj = None
 
+        # 2nd try (stronger instruction)
         if obj is None:
             attempts += 1
-            reprompt = self._build_chat_prompt(
-                raw_text + "\n\nIMPORTANT: Output ONLY <JSON>...</JSON> and nothing else."
-            )
-            last_text = self._generate(reprompt)
+            last_text = self._generate(raw_text + "\n\nIMPORTANT: Output ONLY <JSON>...</JSON> and nothing else.")
             try:
                 obj = self._extract_json(last_text)
             except Exception:
                 obj = None
 
+        # fallback
         if obj is None:
             fallback = {
                 "schema_version": "v1",
