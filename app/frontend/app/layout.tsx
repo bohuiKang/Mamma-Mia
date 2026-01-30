@@ -20,12 +20,14 @@ export default function RootLayout({
   const pathname = usePathname();
 
   const isLoginPage = pathname === "/login";
+  const isPopupPage = pathname.startsWith("/popup");
+  const noNav = isLoginPage || isPopupPage;
 
   return (
     <html lang="ko" className="dark">
       <body className={`${geistSans.className} antialiased bg-[#020617] text-slate-100 h-screen overflow-hidden`}>
         <AuthWrapper>
-          {isLoginPage ? (
+          {noNav ? (
             children
           ) : (
             <div className="flex h-full w-full">

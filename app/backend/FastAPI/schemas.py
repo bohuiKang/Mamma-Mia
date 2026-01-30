@@ -85,6 +85,19 @@ class SearchCreate(BaseModel):
     cctv_ids: Optional[List[str]] = None
     cctvs: Optional[List[str]] = None
 
+class SearchTimeRange(BaseModel):
+    start_time: str
+    end_time: str
+
+class SearchStartParams(BaseModel):
+    raw_text: str
+    time_range: SearchTimeRange
+    cctv_ids: List[str]
+
+class SearchStartRequest(BaseModel):
+    search_id: str
+    search_params: SearchStartParams
+
 class SearchSessionRead(BaseModel):
     id: int
     search_id: str
@@ -130,6 +143,7 @@ class CandidateRead(BaseModel):
     created_at: datetime
     images: List[CandidateImageRead] = []
     clips: List[CandidateClipRead] = []
+    cctv: Optional[CCTVRead] = None
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -144,6 +158,16 @@ class RealtimeCandidateRead(BaseModel):
     created_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+# --- AI Callback Schemas ---
+class AICallbackRequest(BaseModel):
+    priority: int
+    timestamp: datetime
+    search_id: str
+    cctv_id: str
+    person_uid: Optional[str] = None
+    event_uid: str
+    top_score: float
 
 # --- User Schemas ---
 class UserBase(BaseModel):

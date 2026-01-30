@@ -65,12 +65,13 @@ class Candidate(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     candidate_uuid: str = Field(unique=True, index=True)
     search_session_id: Optional[int] = Field(default=None, foreign_key="search_sessions.id")
-    cctv_id: Optional[str] = Field(default=None, index=True) # References cctv.cctv_id logically
+    cctv_id: Optional[str] = Field(default=None, foreign_key="cctvs.cctv_id", index=True) 
     seen_at: Optional[datetime] = Field(default=None, index=True)
     top_score: Optional[float] = Field(default=None)
     created_at: datetime = Field(default_factory=get_current_time)
 
     search_session: Optional[SearchSession] = Relationship(back_populates="candidates")
+    cctv: Optional["CCTV"] = Relationship()
     images: List["CandidateImage"] = Relationship(back_populates="candidate")
     clips: List["CandidateClip"] = Relationship(back_populates="candidate")
 

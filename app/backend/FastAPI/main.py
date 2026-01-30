@@ -43,6 +43,10 @@ app.include_router(admin.router, prefix="/api/v1/admin", tags=["admin"])
 app.include_router(cctv.router, prefix="/api/v1/cctv", tags=["cctv"])
 app.include_router(search.router, prefix="/api/v1/search", tags=["search"])
 
+from fastapi.staticfiles import StaticFiles
+# Serve static files (images, clips) from the storage directory
+app.mount("/storage", StaticFiles(directory="storage"), name="storage")
+
 @app.get("/")
 def read_root():
     return {"message": "Welcome to MIA-SEARCH API"}

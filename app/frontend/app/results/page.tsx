@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { useSearchStore, DEMO_PAST_CANDIDATES } from "@/lib/store";
+import { useSearchStore, DEMO_CAMERAS } from "@/lib/store";
 import type { Candidate } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -38,9 +38,18 @@ export default function ResultsPage() {
     isSearching,
     realtimeCandidates,
     pastCandidates,
+    currentSearchId,
     stopSearch,
+    fetchPastCandidates,
   } = useSearchStore();
 
+  useEffect(() => {
+    if (currentSearchId) {
+      fetchPastCandidates(currentSearchId);
+    }
+  }, [currentSearchId, fetchPastCandidates]);
+
+  const [mounted, setMounted] = useState(false);
   const [sortBy, setSortBy] = useState<SortOption>("similarity");
   const [showLowSimilarity, setShowLowSimilarity] = useState(false);
   const [selectedCandidate, setSelectedCandidate] = useState<Candidate | null>(
@@ -49,25 +58,39 @@ export default function ResultsPage() {
   const [popupType, setPopupType] = useState<"realtime" | "past">("past");
   const [popupWindow, setPopupWindow] = useState<Window | null>(null);
 
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
   const SIMILARITY_THRESHOLD = 0.6;
 
   // Simulate receiving realtime candidates
   useEffect(() => {
     if (!isSearching) return;
 
-    const cameras = ["cam-001", "cam-002", "cam-003", "cam-007"];
-    const cameraNames = ["중앙광장 A", "중앙광장 B", "동문 입구", "어린이 놀이터"];
-
     const interval = setInterval(() => {
       const store = useSearchStore.getState();
-      const randomIndex = Math.floor(Math.random() * cameras.length);
+      // 실시간 후보 시뮬레이션 시, 반드시 '사용자가 선택'하고 '온라인 상태'인 카메라에서만 발생하도록 제한
+      const availableCams = store.cameras.filter(c =>
+        store.selectedCctvIds.includes(c.id) && c.status === "online"
+      );
+
+      const camerasToUse = availableCams.length > 0
+        ? availableCams
+        : (store.cameras.length > 0 ? store.cameras.filter(c => c.status === "online") : DEMO_CAMERAS);
+
+      if (camerasToUse.length === 0) return;
+
+      const randomIndex = Math.floor(Math.random() * camerasToUse.length);
+      const cam = camerasToUse[randomIndex];
+
       const newCandidate: Candidate = {
         id: `rt-${Date.now()}`,
-        cameraId: cameras[randomIndex],
-        cameraName: cameraNames[randomIndex],
+        cameraId: cam.id,
+        cameraName: cam.name,
         timestampIso: new Date().toISOString(),
         similarity: 0.65 + Math.random() * 0.3,
-        thumbnailUrl: "/api/placeholder/120/80",
+        thumbnailUrl: "/logo_img.png", // Use local logo as placeholder to avoid 404
         clipRange: {
           startIso: new Date().toISOString(),
           endIso: new Date(Date.now() + 5000).toISOString(),
@@ -128,12 +151,23 @@ export default function ResultsPage() {
   );
 
   const formatTime = (isoString: string) => {
+    if (!isoString) return "--:--:--";
     try {
-      return new Date(isoString).toLocaleTimeString("ko-KR", {
+      const date = new Date(isoString);
+      if (isNaN(date.getTime())) return isoString;
+
+      const now = new Date();
+      const isToday = date.toDateString() === now.toDateString();
+
+      const timeStr = date.toLocaleTimeString("ko-KR", {
         hour: "2-digit",
         minute: "2-digit",
         second: "2-digit",
+        hour12: false,
       });
+
+      if (isToday) return timeStr;
+      return `${date.getMonth() + 1}/${date.getDate()} ${timeStr}`;
     } catch {
       return isoString;
     }
@@ -184,8 +218,14 @@ export default function ResultsPage() {
             <div className="flex items-center gap-1">
               <Clock className="w-4 h-4" />
               <span>
-                {formatDateTime(startDateTime)} ~{" "}
-                {useCurrentTime ? "현재" : formatDateTime(endDateTime)}
+                {mounted ? (
+                  <>
+                    {formatDateTime(startDateTime)} ~{" "}
+                    {useCurrentTime ? "현재" : formatDateTime(endDateTime)}
+                  </>
+                ) : (
+                  "로딩 중..."
+                )}
               </span>
             </div>
             <div className="flex items-center gap-1">
@@ -247,6 +287,7 @@ export default function ResultsPage() {
                     candidate={candidate}
                     onClick={() => openCandidatePopup(candidate, "realtime")}
                     formatTime={formatTime}
+                    mounted={mounted}
                   />
                 ))
               )}
@@ -262,22 +303,26 @@ export default function ResultsPage() {
               <h2 className="font-medium">과거 후보</h2>
             </div>
             <div className="flex items-center gap-3">
-              <span className="text-sm text-muted-foreground">
-                {pastCandidates.length}건
-              </span>
-              <Select
-                value={sortBy}
-                onValueChange={(v) => setSortBy(v as SortOption)}
-              >
-                <SelectTrigger className="w-32 h-8" aria-label="정렬 기준">
-                  <SlidersHorizontal className="w-3 h-3 mr-1" />
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="similarity">유사도순</SelectItem>
-                  <SelectItem value="time">시간순</SelectItem>
-                </SelectContent>
-              </Select>
+              {mounted && (
+                <>
+                  <span className="text-sm text-muted-foreground">
+                    {pastCandidates.length}건
+                  </span>
+                  <Select
+                    value={sortBy}
+                    onValueChange={(v) => setSortBy(v as SortOption)}
+                  >
+                    <SelectTrigger className="w-32 h-8" aria-label="정렬 기준">
+                      <SlidersHorizontal className="w-3 h-3 mr-1" />
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="similarity">유사도순</SelectItem>
+                      <SelectItem value="time">시간순</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </>
+              )}
             </div>
           </div>
 
@@ -290,6 +335,7 @@ export default function ResultsPage() {
                   candidate={candidate}
                   onClick={() => openCandidatePopup(candidate, "past")}
                   formatTime={formatTime}
+                  mounted={mounted}
                 />
               ))}
 
@@ -319,6 +365,7 @@ export default function ResultsPage() {
                           candidate={candidate}
                           onClick={() => openCandidatePopup(candidate, "past")}
                           formatTime={formatTime}
+                          mounted={mounted}
                         />
                       ))}
                     </div>
@@ -353,13 +400,16 @@ function CandidateCard({
   candidate,
   onClick,
   formatTime,
+  mounted,
 }: {
   candidate: Candidate;
   onClick: () => void;
   formatTime: (iso: string) => string;
+  mounted: boolean;
 }) {
-  const similarityPercent = (candidate.similarity * 100).toFixed(0);
-  const isHighSimilarity = candidate.similarity >= 0.8;
+  const sim = candidate.similarity ?? 0;
+  const similarityPercent = (sim * 100).toFixed(0);
+  const isHighSimilarity = sim >= 0.8;
 
   return (
     <button
@@ -369,10 +419,22 @@ function CandidateCard({
       aria-label={`후보 상세보기: ${candidate.cameraName}, 유사도 ${similarityPercent}%`}
     >
       {/* Thumbnail */}
-      <div className="relative w-24 h-16 bg-muted rounded overflow-hidden flex-shrink-0">
-        <div className="absolute inset-0 flex items-center justify-center text-muted-foreground">
-          <Camera className="w-6 h-6" />
-        </div>
+      <div className="relative w-32 h-20 bg-muted rounded overflow-hidden flex-shrink-0">
+        {candidate.thumbnailUrl ? (
+          <img
+            src={candidate.thumbnailUrl}
+            alt={candidate.cameraName}
+            className="w-full h-full object-cover"
+            onError={(e) => {
+              (e.target as HTMLImageElement).src = "/api/placeholder/120/80";
+              (e.target as HTMLImageElement).onerror = null;
+            }}
+          />
+        ) : (
+          <div className="absolute inset-0 flex items-center justify-center text-muted-foreground">
+            <Camera className="w-6 h-6" />
+          </div>
+        )}
         {/* Similarity badge */}
         <div
           className={cn(
@@ -394,7 +456,7 @@ function CandidateCard({
           {candidate.cameraName}
         </p>
         <p className="text-xs text-muted-foreground mt-1">
-          {formatTime(candidate.timestampIso)}
+          {mounted ? formatTime(candidate.timestampIso) : "--:--:--"}
         </p>
         <p className="text-xs text-muted-foreground">
           ID: {candidate.cameraId}
