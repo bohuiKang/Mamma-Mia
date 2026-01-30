@@ -28,15 +28,17 @@ def _find_repo_root(start: Path) -> Path:
 class OfflineVideoInferConfig:
     text: str = "a person"
 
-    # "테스트 파일 경로" 대신 "실행 모듈"을 고정
-    # 가능하면 tests가 아니라 src/app 쪽 엔트리로 옮기는 게 더 베스트.
-    entry_module: str = "story5_1_clip.tests.smoke.smoke_event_to_clip_meta_only"
+    # smoke(test)가 아니라 src/cli 엔트리포인트를 사용
+    entry_module: str = "story5_1_clip.src.cli.event_to_clip_meta_only"
 
     seconds: float = 10.0
     fps: float = 5.0
     out_dir: str = "outputs/events"
     text_filter: bool = False
     clip_fp16: bool = True
+
+    # NEW: realtime det jsonl 주입 (있으면 YOLO 스킵)
+    dets_jsonl: Optional[str] = None
 
 
 def infer_video_offline(
@@ -69,6 +71,8 @@ def infer_video_offline(
         cmd.append("--text_filter")
     if cfg.clip_fp16:
         cmd.append("--clip_fp16")
+    if cfg.dets_jsonl:
+        cmd += ["--dets_jsonl", str(cfg.dets_jsonl)]
 
     env = os.environ.copy()
 
