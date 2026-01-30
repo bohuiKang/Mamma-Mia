@@ -62,7 +62,7 @@ export function SearchSidebar({ isCollapsed = false, onToggleCollapse }: SearchS
     fetchHistory();
   }, [fetchHistory]);
 
-  const handleStartSearch = () => {
+  const handleStartSearch = async () => {
     if (!query.trim()) {
       alert("탐색 대상 설명을 입력해주세요.");
       return;
@@ -76,8 +76,10 @@ export function SearchSidebar({ isCollapsed = false, onToggleCollapse }: SearchS
       return;
     }
 
-    startSearch();
-    router.push("/results");
+    const searchId = await startSearch();
+    if (searchId) {
+      router.push(`/results/${searchId}`);
+    }
   };
 
   const handleStopSearch = () => {
