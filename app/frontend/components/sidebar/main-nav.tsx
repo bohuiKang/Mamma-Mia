@@ -81,25 +81,6 @@ export function MainNav() {
                 <div className="flex flex-col gap-4 mt-auto">
                     <Tooltip>
                         <TooltipTrigger asChild>
-                            <Link
-                                href="/settings"
-                                className={cn(
-                                    "p-3 rounded-xl transition-all duration-200",
-                                    pathname === "/settings"
-                                        ? "bg-slate-700 text-white"
-                                        : "text-slate-400 hover:bg-slate-800 hover:text-slate-100"
-                                )}
-                            >
-                                <Settings className="w-6 h-6" />
-                            </Link>
-                        </TooltipTrigger>
-                        <TooltipContent side="right">
-                            <p>설정</p>
-                        </TooltipContent>
-                    </Tooltip>
-
-                    <Tooltip>
-                        <TooltipTrigger asChild>
                             <button
                                 onClick={logout}
                                 className="p-3 rounded-xl text-slate-400 hover:bg-red-500/10 hover:text-red-500 transition-all duration-200"

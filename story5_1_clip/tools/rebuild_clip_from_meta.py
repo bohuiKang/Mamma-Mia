@@ -46,7 +46,7 @@ def rebuild_from_meta(meta_path: str, verbose: bool = False) -> None:
     if not cap.isOpened():
         raise RuntimeError(f"cannot open clip: {clip_path}")
 
-    fourcc = cv2.VideoWriter_fourcc(*"mp4v")
+    fourcc = cv2.VideoWriter_fourcc(*"avc1")
     vw = cv2.VideoWriter(str(out_path), fourcc, float(fps), (w, h))
     if not vw.isOpened():
         cap.release()

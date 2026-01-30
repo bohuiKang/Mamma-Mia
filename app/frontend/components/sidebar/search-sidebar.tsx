@@ -284,7 +284,10 @@ export function SearchSidebar({ isCollapsed = false, onToggleCollapse }: SearchS
               <div className="flex items-center justify-between px-1">
                 <div className="flex items-center gap-2 text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">
                   <Camera className="w-3 h-3" />
-                  선택된 CCTV <span className="text-orange-500 ml-1">({selectedCctvIds.length})</span>
+                  선택된 CCTV <span className="text-orange-500 ml-1">
+                    {/* UI에 표시할 때도 온라인 상태인 카메라만 카운팅 */}
+                    ({selectedCctvIds.filter(id => useSearchStore.getState().cameras.find(c => c.id === id)?.status === "online").length})
+                  </span>
                 </div>
                 {selectedCctvIds.length > 0 && (
                   <button
@@ -305,23 +308,30 @@ export function SearchSidebar({ isCollapsed = false, onToggleCollapse }: SearchS
                     <p className="text-[10px] text-slate-700 font-bold text-center py-1 mt-1">지도를 클릭하거나 구역을 설정하세요</p>
                   ) : (
                     <div className="flex flex-wrap gap-2">
-                      {selectedCctvIds.map(id => {
-                        const cam = useSearchStore.getState().cameras.find(c => c.id === id);
-                        return (
-                          <div key={id} className="px-3 py-1 bg-orange-500/10 border border-orange-500/20 rounded-full flex items-center gap-2 group">
-                            <span className="text-[10px] font-bold text-orange-400">{cam?.name || id}</span>
-                            <button
-                              onClick={() => {
-                                const store = useSearchStore.getState();
-                                store.toggleManualOverride(id);
-                              }}
-                              className="text-orange-800 hover:text-white transition-colors"
-                            >
-                              <X className="w-3 h-3" />
-                            </button>
-                          </div>
-                        );
-                      })}
+                      {selectedCctvIds
+                        .filter(id => {
+                          // 목록 렌더링 시 현재 상태가 온라인인 카메라만 노출
+                          const state = useSearchStore.getState();
+                          const cam = state.cameras.find(c => c.id === id);
+                          return cam?.status === "online";
+                        })
+                        .map(id => {
+                          const cam = useSearchStore.getState().cameras.find(c => c.id === id);
+                          return (
+                            <div key={id} className="px-3 py-1 bg-orange-500/10 border border-orange-500/20 rounded-full flex items-center gap-2 group">
+                              <span className="text-[10px] font-bold text-orange-400">{cam?.name || id}</span>
+                              <button
+                                onClick={() => {
+                                  const store = useSearchStore.getState();
+                                  store.toggleManualOverride(id);
+                                }}
+                                className="text-orange-800 hover:text-white transition-colors"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            </div>
+                          );
+                        })}
                     </div>
                   )}
                 </div>
@@ -396,12 +406,12 @@ export function SearchSidebar({ isCollapsed = false, onToggleCollapse }: SearchS
                       <div className="flex items-center gap-4 mt-4">
                         <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-500 uppercase tracking-widest">
                           <Clock className={cn("w-3 h-3", isActive ? "text-orange-400" : "text-orange-500/50")} />
-                          {entry.startAtIso.split('T')[0]}
+                          {entry.startAtIso ? entry.startAtIso.split('T')[0] : "---- -- --"}
                         </div>
                         <div className="w-1 h-1 bg-slate-700 rounded-full"></div>
                         <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-500 uppercase tracking-widest">
                           <Camera className={cn("w-3 h-3", isActive ? "text-blue-400" : "text-blue-500/50")} />
-                          {entry.selectedCctvIds.length} Cams
+                          {entry.selectedCctvIds?.length || 0} Cams
                         </div>
                       </div>
                     </button>

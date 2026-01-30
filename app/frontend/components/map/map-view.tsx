@@ -104,6 +104,9 @@ export function MapView({ className }: MapViewProps) {
     const imageRatio = imgDims.w / imgDims.h;
 
     return cameras.filter(camera => {
+      // 오직 온라인 상태(status: "online")인 카메라만 탐색 대상에 포함
+      if (camera.status !== "online") return false;
+
       const cx = camera.x_pos ?? 0;
       const cy = camera.y_pos ?? 0;
       return currentCircles.some(circle => {
@@ -140,6 +143,9 @@ export function MapView({ className }: MapViewProps) {
   useEffect(() => {
     const camsInCircles = getCamerasInCircles(circles);
     const finalIds = cameras.filter(cam => {
+      // 최종 선택 목록 구성 시에도 온라인 상태 여부를 재확인
+      if (cam.status !== "online") return false;
+
       const inCircle = camsInCircles.includes(cam.id);
       const isOverridden = manualOverrideIds.includes(cam.id);
       return inCircle !== isOverridden; // 유연한 조작을 위한 XOR 로직
@@ -196,6 +202,11 @@ export function MapView({ className }: MapViewProps) {
   const handleMarkerClick = (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
     if (isDrawingMode || isSearching) return;
+
+    // 비활성화된 카메라는 마커 클릭을 통한 수동 선택이 불가능하도록 차단
+    const camera = cameras.find(c => c.id === id);
+    if (camera?.status !== "online") return;
+
     toggleManualOverride(id);
   };
 
@@ -276,7 +287,7 @@ export function MapView({ className }: MapViewProps) {
           const pixel = posToPixel(camera.x_pos ?? 0, camera.y_pos ?? 0);
           const isSelected = selectedCctvIds.includes(camera.id);
           const isOverridden = manualOverrideIds.includes(camera.id);
-          const isActive = camera.is_active !== false;
+          const isActive = camera.status === "online";
 
           return (
             <div

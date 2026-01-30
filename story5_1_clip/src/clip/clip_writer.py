@@ -114,7 +114,7 @@ class ClipConfig:
     out_dir: str = "outputs/events"
     pre_ms: int = 5000
     post_ms: int = 5000
-    fourcc: str = "mp4v"
+    fourcc: str = "avc1"
     fps: float = 10.0
     save_meta: bool = True
 
