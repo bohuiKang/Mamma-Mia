@@ -158,3 +158,6 @@ __pycache__/
 # outputs
 outputs/
 story4_1_worker/queue/
+
+### MIA Search Storage ###
+app/backend/FastAPI/storage/

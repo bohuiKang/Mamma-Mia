@@ -263,3 +263,55 @@ async def get_candidate_detail(
     if not candidate:
         raise HTTPException(status_code=404, detail="후보군을 찾을 수 없습니다.")
     return candidate
+@router.get("/candidates/similarity/{candidate_id}", response_model=List[CandidateRead])
+async def get_similar_candidates(
+    candidate_id: int,
+    db: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    특정 후보와 유사한 객체들을 조회합니다. (person_uid 기준)
+    만약 person_uid가 없다면 데모용으로 생성하여 할당합니다.
+    """
+    from sqlalchemy.orm import selectinload, joinedload
+    
+    # 1. 대상 후보 조회
+    statement = select(Candidate).where(Candidate.id == candidate_id).options(
+        selectinload(Candidate.images)
+    )
+    target_candidate = db.exec(statement).first()
+    
+    if not target_candidate:
+        raise HTTPException(status_code=404, detail="후보를 찾을 수 없습니다.")
+    
+    # [데모용 시뮬레이션] person_uid 확인 및 할당
+    # TODO: 실제 운영 환경에서는 AI 분석 엔진(Main AI)으로부터 전달받은 
+    # 고유 객체 식별자(person_uid)가 DB에 사전에 기록되어 있어야 합니다.
+    # 현재는 PoC 데모를 위해 고유 식별자가 없는 경우 임시로 할당하는 로직을 사용합니다.
+    first_image = target_candidate.images[0] if target_candidate.images else None
+    if not first_image:
+        return []
+        
+    person_uid = first_image.person_uid
+    
+    # 데모용 임시 로직: 특정 식별자가 없는 경우 후보 ID를 기반으로 그룹화 시뮬레이션
+    if not person_uid or person_uid == "DEMO_USER_001":
+        # 짝수/홀수 ID를 기준으로 같은 인물로 그룹화하는 데모용 규칙
+        print(f"[DEMO] Assigning temporary person_uid for candidate_id: {candidate_id}")
+        person_uid = f"PERSON_{candidate_id % 2}" 
+        first_image.person_uid = person_uid
+        db.add(first_image)
+        db.commit()
+    
+    # 3. 동일한 person_uid를 가진 모든 후보 조회
+    # CandidateImage -> Candidate -> (CCTV, Images, Clips)
+    statement = select(Candidate).join(CandidateImage).where(
+        CandidateImage.person_uid == person_uid
+    ).options(
+        joinedload(Candidate.cctv),
+        selectinload(Candidate.images),
+        selectinload(Candidate.clips)
+    ).order_by(Candidate.seen_at.asc()) # 시간순 정렬
+    
+    results = db.exec(statement).unique().all()
+    return results
