@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import Dict, Any, Optional
 
-from story5_1_clip.src.app.offline_meta_only import (
+from hw_ai.clip.offline_meta_only import (
     OfflineMetaOnlyConfig,
     run_offline_meta_only_from_jsonl,
 )

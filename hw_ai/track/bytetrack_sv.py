@@ -5,7 +5,7 @@ from typing import List
 import numpy as np
 import supervision as sv
 
-from story2_2_yolo.src.yolo.types import Det
+from hw_ai.detect.types import Det
 from .types import Track, Tracks
 
 

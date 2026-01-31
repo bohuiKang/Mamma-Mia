@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import asdict
 from typing import Optional, Dict, Any
 
-from story2_2_yolo.src.yolo.yolo_runner import YoloRunner, YoloConfig
+from hw_ai.detect.yolo_runner import YoloRunner, YoloConfig
 
 
 class InferContext:

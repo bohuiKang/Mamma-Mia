@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Dict, List, Optional
 
-from story2_3_track.src.track.types import Tracks
+from hw_ai.track.types import Tracks
 from .types import EventCandidate
 
 from config.match_criteria import (

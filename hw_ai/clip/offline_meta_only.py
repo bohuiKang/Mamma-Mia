@@ -6,12 +6,12 @@ from typing import Optional, Dict, Any, List
 import time
 import cv2
 
-from story2_2_yolo.src.yolo.types import Det  # ✅ dict -> Det 복원용
-from story2_3_track.src.track.bytetrack_sv import ByteTrackSV, ByteTrackConfig
-from story2_4_event.src.event.event_selector import EventSelector, EventConfig
+from hw_ai.detect.types import Det  # ✅ dict -> Det 복원용
+from hw_ai.track.bytetrack_sv import ByteTrackSV, ByteTrackConfig
+from hw_ai.event.event_selector import EventSelector, EventConfig
 
-from story5_1_clip.src.clip.ring_buffer import RingBuffer, FrameItem
-from story5_1_clip.src.clip.clip_writer import ClipConfig, ClipMeta, EventClipWriter
+from hw_ai.clip.ring_buffer import RingBuffer, FrameItem
+from hw_ai.clip.clip_writer import ClipConfig, ClipMeta, EventClipWriter
 
 
 def _get_native_fps(uri: str) -> float:

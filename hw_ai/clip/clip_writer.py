@@ -9,7 +9,7 @@ import time
 import cv2
 import numpy as np
 
-from story5_1_clip.src.clip.ring_buffer import FrameItem
+from hw_ai.clip.ring_buffer import FrameItem
 
 
 def _to_msec(it: FrameItem, fallback_fps: float) -> int:
@@ -232,7 +232,7 @@ class EventClipSession:
                 json.dump(meta, f, ensure_ascii=False, indent=2)
             # ===== thumbnail (best-effort) =====
             try:
-                from story4_2_thumb.auto_make_thumb import try_make_thumb_and_patch_meta
+                from hw_ai.thumb.auto_make_thumb import try_make_thumb_and_patch_meta
                 try_make_thumb_and_patch_meta(str(self.dir))
             except Exception:
                 pass
@@ -261,4 +261,3 @@ class EventClipWriter:
         sess.write_frames(post_frames)
         sess.close()
         self.active.pop(event_id, None)
-    

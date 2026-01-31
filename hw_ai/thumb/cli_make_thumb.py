@@ -3,7 +3,7 @@ from __future__ import annotations
 import argparse
 import sys
 
-from story4_2_thumb.thumb import make_thumb
+from hw_ai.thumb.thumb import make_thumb
 
 
 def main(argv: list[str]) -> int:

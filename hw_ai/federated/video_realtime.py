@@ -6,9 +6,9 @@ from dataclasses import dataclass, asdict
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from story2_1_io.src.io.frame_source import FrameSource, SourceConfig
-from story2_1_io.src.io.scheduler import ScheduleConfig
-from story2_2_yolo.src.yolo.yolo_runner import YoloConfig
+from hw_ai.io.frame_source import FrameSource, SourceConfig
+from hw_ai.io.scheduler import ScheduleConfig
+from hw_ai.detect.yolo_runner import YoloConfig
 
 from .runtime import InferContext
 
@@ -29,9 +29,9 @@ class RealtimeVideoInferConfig:
 
 def _jsonable(x: Any) -> Any:
     try:
-        from dataclasses import asdict, is_dataclass
+        from dataclasses import asdict as _asdict, is_dataclass
         if is_dataclass(x):
-            return asdict(x)
+            return _asdict(x)
     except Exception:
         pass
 

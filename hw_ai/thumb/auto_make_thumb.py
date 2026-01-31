@@ -5,9 +5,10 @@ import logging
 logging.basicConfig(level=logging.INFO)
 log = logging.getLogger("auto_thumb")
 
+
 def try_make_thumb_and_patch_meta(event_dir: str):
     try:
-        from story4_2_thumb.thumb import make_thumb
+        from hw_ai.thumb.thumb import make_thumb
     except Exception as e:
         log.warning("thumb import failed: %s", e)
         return
