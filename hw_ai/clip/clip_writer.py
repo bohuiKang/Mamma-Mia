@@ -114,7 +114,8 @@ class ClipConfig:
     out_dir: str = "outputs/events"
     pre_ms: int = 5000
     post_ms: int = 5000
-    fourcc: str = "avc1"
+    # Windows에서 openh264 없이도 동작하는 코덱 우선
+    fourcc: str = "mp4v"
     fps: float = 10.0
     save_meta: bool = True
 
@@ -230,9 +231,11 @@ class EventClipSession:
 
             with open(self.meta_path, "w", encoding="utf-8") as f:
                 json.dump(meta, f, ensure_ascii=False, indent=2)
+
             # ===== thumbnail (best-effort) =====
             try:
                 from hw_ai.thumb.auto_make_thumb import try_make_thumb_and_patch_meta
+
                 try_make_thumb_and_patch_meta(str(self.dir))
             except Exception:
                 pass
