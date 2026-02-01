@@ -159,6 +159,10 @@ __pycache__/
 outputs/
 story4_1_worker/queue/
 
+# models (do not commit)
+models/gguf/
+models/**/*.gguf
+
 ### MIA Search Storage ###
 app/backend/FastAPI/storage/
 
