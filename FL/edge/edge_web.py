@@ -61,10 +61,10 @@ def stop_train():
 
 @app.route('/search', methods=['POST'])
 def start_search():
+    # 추후 시간이 충분할 경우 DB에 필요한 데이터만 적재하는 식으로 변환할 예정
     data = request.json
-    new_task = Task(task_type='SEARCH', payload=json.dumps(data))
-    db.session.add(new_task)
-    db.session.commit()
+    new_task = add_task('SEARCH', payload=data)
+    
     return jsonify({"status": "queued", "id": new_task.id}), 201
 
 

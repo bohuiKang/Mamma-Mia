@@ -1,9 +1,16 @@
 from sqlalchemy import select, case
-from edge_ORM import db, Task
+from edge_ORM import db, Task, Segment
 from edge_web import app
 
 from ultralytics.models import YOLO
+from ultralytics.data.utils import check_det_dataset
+from ultralytics.data.dataset import YOLODataset
 import torch
+import gc
+import time
+
+from ...story6_1_federated_io.src.fed_io import OfflineVideoInferConfig, infer_video_offline, RealtimeVideoInferConfig, infer_video_realtime
+from edge_fl_util import train_and_send
 
 def get_latest_pending_tasks_by_type():
     # 현재 필요한 작업이 무엇인지 확인하는 함수
@@ -36,8 +43,9 @@ def get_latest_pending_tasks_by_type():
 
 
 def end_task(task_type, task_id=None):
+    # 한번에 하나의 요청만 처리할 수 있는 특성상, 그리고 공간의 효율상 데이터베이스에서 지우는 방식으로 구현
     with app.app_context():
-        if task_type == "SEARCH" and task_id:
+        if task_type == "SEARCH" and task_id is not None:
             Task.query.filter(
                 Task.task_type == "SEARCH",
                 Task.id != task_id
@@ -49,44 +57,97 @@ def end_task(task_type, task_id=None):
         db.session.commit()
 
 
+def fetch_unsearched_video():
+    with app.app_context():
+        target_segment = Segment.query.filter(
+            Segment.json_file_path == None,
+            Segment.deleted_at_ms == None
+        ).order_by(Segment.start_ts_ms.asc()).first()
+
+    return target_segment
+
+
+def save_json_path(yolo_target, path):
+    with app.app_context():
+        # DB 세션에서 객체를 다시 가져오거나 merge해서 업데이트
+        target_record = Segment.query.get(yolo_target.id)
+        target_record.json_file_path = path
+        db.session.commit()
+
 if __name__ == "__main__":
-    model = YOLO("models/model.pt")
+    cfg = RealtimeVideoInferConfig(weights="models/model.pt")
     current_model_type = 'YOLO'
+    search_id = -1
+    search_target = []
     while True: # AI 워커는 항시 작동을 가정함
         current_task = get_latest_pending_tasks_by_type()
-        if current_task and current_task['task_type'] == 'RELOAD_MODEL':
+        if current_task and current_task['task_type'] == 'RELOAD_MODEL': # 리로드 작업: 완료
             # YOLO 모델 리로드
             print("Reloading YOLO Model...")
-            del model
+            del cfg
+            gc.collect()
             torch.cuda.empty_cache()
             
-            model = YOLO("models/model.pt")
+            cfg = RealtimeVideoInferConfig(weights="models/model.pt")
             current_model_type = 'YOLO'
 
             end_task("RELOAD_MODEL")
-        elif current_task and current_task['task_type'] == 'SEARCH':
+
+        elif current_task and current_task['task_type'] == 'SEARCH': # 서치 컨트롤하는 로직이 필요하여 구현중입니다.
             # 이 과정에서 모델 코어를 VLM으로 사용할 예정이므로 모델 교체
-            if current_model_type != 'VLM':
-                del model
+            if current_model_type != 'VLM' or search_id != "현재 검색 대상": # 현재 검색 대상은 payload에서 가져올 예정
+                del cfg
+                gc.collect()
                 torch.cuda.empty_cache()
-                current_model_type = 'VLM'
-            # 30프레임 정도 VLM 활용한 분석 가동. 약 1분 30초정도 탐색 예정
-            pass
-        elif current_task and current_task['task_type'] == 'TRAIN':
+
+                cfg = OfflineVideoInferConfig() # text는 미리 넣어두기!
+                
+                if search_id != "현재 검색 대상":
+                    search_target = fetch_search_targets(start_time, end_time)
+                    end_task("SEARCH", "현재 검색 대상")
+            
+            infer_video_offline(cfg, search_target[0])
+            search_target.pop(0)
+
+            if not search_target:
+                end_task("SEARCH")
+                search_id = -1
+
+        elif current_task and current_task['task_type'] == 'TRAIN': # 훈련 컨트롤 작업: 데이터셋 뽑는 과정이 필요하여 구현중입니다.
             # 훈련용으로 사용할 모델을 불러오기
             if current_model_type != 'YOLO':
-                del model
+                del cfg
+                gc.collect()
                 torch.cuda.empty_cache()
-                model = YOLO("models/model.pt")
+                cfg = RealtimeVideoInferConfig(weights="models/model.pt")
                 current_model_type = 'YOLO'
             # 훈련 데이터 생성
             # 생성된 데이터를 바탕으로 훈련 가동
             # 전체적으로 약 2분 정도 소요 예정
+            # 현재 작성된 코드는 임시 코드로, 나중에 로컬 파일을 이용한 데이터셋 생성기를 구현할 예정
+            data_info = check_det_dataset('coco128.yaml')
+            dataset = YOLODataset(
+                img_path=data_info['train'],
+                data=data_info,
+                augment=True,
+                cache=False
+            )
+            model = YOLO("yolov8n.pt")
+
+            # 2. Gradient 추출 및 전송
+            train_and_send(model, dataset)
             end_task("TRAIN")
-        else:
-            if current_model_type != 'YOLO':
-                del model
+
+        else: # 일반 YOLO
+            if current_model_type != 'YOLO': 
+                del cfg
+                gc.collect()
                 torch.cuda.empty_cache()
-                model = YOLO("models/model.pt")
+                cfg = RealtimeVideoInferConfig(weights="models/model.pt")
                 current_model_type = 'YOLO'
-            # 50프레임 정도 YOLO 라벨링 가동. 아마 1초 정도 소요되지 않을까?
+            yolo_target = fetch_unsearched_video()
+            if yolo_target:
+                data = infer_video_realtime(cfg, yolo_target.segment_path)
+                save_json_path(yolo_target, data['out_path'])
+            else:
+                time.sleep(10)
