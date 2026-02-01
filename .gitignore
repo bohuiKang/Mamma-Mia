@@ -158,3 +158,8 @@ __pycache__/
 # outputs
 outputs/
 story4_1_worker/queue/
+
+### main ai redis disk folder ### 
+MA/temp_ram_disk/
+MA/config.py
+MA/database.py
