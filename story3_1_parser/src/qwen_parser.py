@@ -7,10 +7,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional
 
-from llama_cpp import Llama
+try:
+    from llama_cpp import Llama  # type: ignore
+except Exception:  # pragma: no cover
+    Llama = None  # type: ignore[assignment]
 
 from .prompts import SYSTEM_PROMPT, WHITELIST_KEYS
 from .normalize import normalize_value
+from story3_1_parser.normalize import COLOR_SET, TYPE_SET, ITEM_SET, AGE_SET
 from .validate import load_schema, validate_or_raise
 
 
@@ -29,12 +33,6 @@ DEFAULT_SCHEMA_PATH = os.environ.get(
 
 FENCE_JSON_RE = re.compile(r"```json\s*(\{.*?\})\s*```", re.S)
 JSON_TAG_RE = re.compile(r"<JSON>\s*(\{.*?\})\s*</JSON>", re.S)
-
-# ---- Quality guards (key/value compatibility) ----
-COLOR_SET = {"red", "black", "white", "blue", "green", "yellow", "gray", "brown", "pink", "purple", "orange"}
-TYPE_SET = {"hoodie", "coat", "jacket", "shirt", "pants", "jeans", "shorts", "skirt"}
-ITEM_SET = {"bag", "backpack", "hat", "umbrella", "phone"}
-AGE_SET = {"child", "adult", "elder"}
 
 
 @dataclass
@@ -66,6 +64,12 @@ class QwenParser:
         self.model_path = model_path
         self.schema_path = schema_path
         self.schema = load_schema(schema_path)
+
+        if Llama is None:
+            raise ImportError(
+                "llama_cpp is not installed. Install with: pip install llama-cpp-python "
+                "(or use a platform-specific wheel suitable for your environment)."
+            )
 
         if not Path(model_path).exists():
             raise ValueError(f"Model path does not exist: {model_path}")
@@ -246,7 +250,7 @@ Input: {raw_text}
         for tt in TYPE_SET:
             if tt in raw_l:
                 # pick top.type by default (safer for "shirt/hoodie/coat/jacket")
-                if tt in {"pants","jeans","shorts","skirt"}:
+                if tt in {"pants", "jeans", "shorts", "skirt"}:
                     if not _has_key("bottom.type"):
                         fixed.append({"type": "should", "key": "bottom.type", "op": "eq", "value": tt})
                 else:
@@ -256,12 +260,13 @@ Input: {raw_text}
         # salvage color tokens -> prefer top.color unless bottom-word exists
         for cc in COLOR_SET:
             if cc in raw_l:
-                if ("pants" in raw_l or "jeans" in raw_l or "shorts" in raw_l or "skirt" in raw_l) and not _has_key("bottom.color"):
-                    # still no inference: only add if color exists in raw_text (it does)
+                if (
+                    ("pants" in raw_l or "jeans" in raw_l or "shorts" in raw_l or "skirt" in raw_l)
+                    and not _has_key("bottom.color")
+                ):
                     fixed.append({"type": "should", "key": "bottom.color", "op": "eq", "value": cc})
                 elif not _has_key("top.color"):
                     fixed.append({"type": "should", "key": "top.color", "op": "eq", "value": cc})
-
 
         obj["clauses"] = fixed[:12]
 
