@@ -11,7 +11,7 @@ import redis
 
 # Windows 개발 환경용 임시 RAM 디스크 경로 (추후 ImDisk 등으로 마운트 된 드라이브로 변경)
 # Z드라이브 루트에 바로 저장하거나, 정리를 위해 폴더 하나를 지정합니다.
-RAM_DISK_DIR = "Z:/cctv_events" # os.path.abspath("./temp_ram_disk")
+RAM_DISK_DIR = os.getenv("RAM_DISK_PATH", "Z:/cctv_events")     
 
 # Redis 설정
 REDIS_HOST = "localhost"
