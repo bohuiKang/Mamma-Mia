@@ -40,7 +40,7 @@ def run_ai_inference(image_path: str, metadata: dict) -> float:
     
     # 시뮬레이션: 2초 대기 후 랜덤 점수 리턴
     time.sleep(2) 
-    mock_score = round(random.uniform(0.5, 1.0), 4)
+    mock_score = round(random.uniform(0.4, 0.9), 4)
     return mock_score
 
 # ==========================================
