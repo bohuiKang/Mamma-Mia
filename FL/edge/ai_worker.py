@@ -94,20 +94,22 @@ if __name__ == "__main__":
             end_task("RELOAD_MODEL")
 
         elif current_task and current_task['task_type'] == 'SEARCH': # 서치 컨트롤하는 로직이 필요하여 구현중입니다.
+            new_task_id = current_task['id']
             # 이 과정에서 모델 코어를 VLM으로 사용할 예정이므로 모델 교체
-            if current_model_type != 'VLM' or search_id != "현재 검색 대상": # 현재 검색 대상은 payload에서 가져올 예정
+            if current_model_type != 'VLM' or search_id != new_task_id: # 현재 검색 대상은 payload에서 가져올 예정
                 del cfg
                 gc.collect()
                 torch.cuda.empty_cache()
 
                 cfg = OfflineVideoInferConfig() # text는 미리 넣어두기!
                 
-                if search_id != "현재 검색 대상":
+                if search_id != new_task_id:
                     search_target = fetch_search_targets(start_time, end_time)
-                    end_task("SEARCH", "현재 검색 대상")
+                    end_task("SEARCH", new_task_id)
             
-            infer_video_offline(cfg, search_target[0])
-            search_target.pop(0)
+            if search_target:
+                infer_video_offline(cfg, search_target[0])
+                search_target.pop(0)
 
             if not search_target:
                 end_task("SEARCH")
@@ -132,7 +134,7 @@ if __name__ == "__main__":
                 augment=True,
                 cache=False
             )
-            model = YOLO("yolov8n.pt")
+            model = YOLO("yolov8n.pt") # config 내 정의되어 있는 모델로 바꿀 예정
 
             # 2. Gradient 추출 및 전송
             train_and_send(model, dataset)
