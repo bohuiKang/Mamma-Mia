@@ -141,14 +141,17 @@ class Recorder:
         if t == Gst.MessageType.ERROR:
             err, debug = message.parse_error()
             self.log.error("GST ERROR: %s | debug=%s", err, debug)
-            self.stop()
+            if self.loop and self.loop.is_running():
+                self.loop.quit()
             return
         
         # 스트림 끝났다
         if t == Gst.MessageType.EOS:
             self.log.info("GST EOS received")
-            self.stop()
+            if self.loop and self.loop.is_running():
+                self.loop.quit()
             return
+            
 
         # element는 추가 정보가 들어옴
         if t == Gst.MessageType.ELEMENT:
@@ -272,11 +275,11 @@ class Recorder:
                 self.pipeline.send_event(Gst.Event.new_eos())
         except Exception:
             pass
-        try:
-            if self.loop and self.loop.is_running():
-                self.loop.quit()
-        except Exception:
-            pass
+        # try:
+        #     if self.loop and self.loop.is_running():
+        #         self.loop.quit()
+        # except Exception:
+        #     pass
     
     # 자원 정리
     def finalize(self) -> None:
