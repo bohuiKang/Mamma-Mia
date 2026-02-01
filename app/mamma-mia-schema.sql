@@ -77,7 +77,6 @@ CREATE TABLE IF NOT EXISTS `candidates` (
 
 ###############################################################################
 -- 9. realtime_candidates: 실시간 탐색 결과 (즉시 알람용)
--- (candidate_images에서 참조하기 위해 위치를 7번 앞으로 당겼습니다)
 CREATE TABLE IF NOT EXISTS `realtime_candidates` (
   `id` INT NOT NULL AUTO_INCREMENT PRIMARY KEY,
   `instance_id` VARCHAR(100) NOT NULL UNIQUE, -- AI 규격의 instance_id 매핑

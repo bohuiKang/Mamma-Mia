@@ -14,18 +14,18 @@ def build_parser():
     sub = p.add_subparsers(dest="cmd")
 
     r = sub.add_parser("record", help="Start recording")
-    r.add_argument("--device", default="/dev/video0")
-    r.add_argument("--cam-id", default="cam01")
-    r.add_argument("--root", default="/mnt/cctv/cam01")
-    r.add_argument("--width", type=int, default=1280)
-    r.add_argument("--height", type=int, default=720)
-    r.add_argument("--fps", type=int, default=15)
-    r.add_argument("--segment-seconds", type=int, default=300)
-    r.add_argument("--retention-days", type=int, default=7)
-    r.add_argument("--min-free-percent", type=float, default=10.0)
-    r.add_argument("--min-free-gb", type=float, default=5.0)
-    r.add_argument("--mode", default="auto")  # auto|h264|mjpeg|raw
-    r.add_argument("--bitrate-kbps", type=int, default=1500)
+    r.add_argument("--device", default=None) #default="/dev/video0")
+    r.add_argument("--cam-id", default=None) # default="cam01")
+    r.add_argument("--root", default=None) # default="/mnt/cctv/cam01")
+    r.add_argument("--width", type=int, default=None) # default=1280)
+    r.add_argument("--height", type=int, default=None) # default=720)
+    r.add_argument("--fps", type=int, default=None) # default=15)
+    r.add_argument("--segment-seconds", type=int, default=None) # default=10)
+    r.add_argument("--retention-days", type=int, default=None) # default=7)
+    r.add_argument("--min-free-percent", type=float, default=None) # default=10.0)
+    r.add_argument("--min-free-gb", type=float, default=None) #default=5.0)
+    r.add_argument("--mode", default=None) # default="auto")  # auto|h264|mjpeg|raw
+    r.add_argument("--bitrate-kbps", type=int, default=None) # default=1500)
 
     e = sub.add_parser("extract", help="Extract clip by time range")
     e.add_argument("--root", default="/mnt/cctv/cam01", help="root that contains metadata.sqlite3")
@@ -46,19 +46,21 @@ def main():
         sys.exit(2)
 
     if args.cmd == "record":
+        base = Config()
         cfg = Config(
-            device=args.device,
-            cam_id=args.cam_id,
-            root_dir=args.root,
-            width=args.width,
-            height=args.height,
-            fps=args.fps,
-            segment_seconds=args.segment_seconds,
-            retention_days=args.retention_days,
-            min_free_percent=args.min_free_percent,
-            min_free_gb=args.min_free_gb,
-            mode=args.mode,
-            bitrate_kbps=args.bitrate_kbps,
+            device=args.device if args.device is not None else base.device,
+            cam_id=args.cam_id if args.cam_id is not None else base.cam_id,
+            root_dir=args.root if args.root is not None else base.root_dir,
+            width=args.width if args.width is not None else base.width,
+            height=args.height if args.height is not None else base.height,
+            fps=args.fps if args.fps is not None else base.fps,
+            raw_fps=getattr(args, "raw_fps", None) if getattr(args, "raw_fps", None) is not None else base.raw_fps,
+            segment_seconds=args.segment_seconds if args.segment_seconds is not None else base.segment_seconds,
+            retention_days=args.retention_days if args.retention_days is not None else base.retention_days,
+            min_free_percent=args.min_free_percent if args.min_free_percent is not None else base.min_free_percent,
+            min_free_gb=args.min_free_gb if args.min_free_gb is not None else base.min_free_gb,
+            mode=args.mode if args.mode is not None else base.mode,
+            bitrate_kbps=args.bitrate_kbps if args.bitrate_kbps is not None else base.bitrate_kbps,
         )
         Recorder(cfg).start()
         return
