@@ -115,6 +115,10 @@ class ClipConfig:
     pre_ms: int = 5000
     post_ms: int = 5000
     # Windows에서 openh264 없이도 동작하는 코덱 우선
+    # NOTE:
+    # - Default is mp4v for Windows compatibility (no OpenH264 dependency).
+    # - If H.264 is required and environment supports it,
+    #   fourcc can be set to "avc1" (may require OpenH264 / FFmpeg backend).
     fourcc: str = "mp4v"
     fps: float = 10.0
     save_meta: bool = True

@@ -1,5 +1,16 @@
 from __future__ import annotations
 
+# Smoke runner (Windows-friendly).
+# Run:
+#   PYTHONPATH=. python hw_ai/tests/smoke/smoke_run.py
+#
+# What it does:
+#   1) Runs realtime inference and writes dets jsonl to outputs/fed_results
+#   2) Runs offline in-process pipeline from that jsonl into outputs/events
+#
+# NOTE:
+# - Designed to work without TensorRT / Jetson (Windows smoke safe).
+
 from pathlib import Path
 
 from hw_ai.federated.video_realtime import RealtimeVideoInferConfig, infer_video_realtime

@@ -29,7 +29,11 @@ def infer_video_offline_from_jsonl(
 ) -> Dict[str, Any]:
     """
     In-process offline pipeline using realtime dets jsonl (NO YOLO).
-    ctx is reserved for future (CLIP/Qwen policy), kept to match story6 surface.
+
+    NOTE:
+    - ctx(InferContext) is currently unused in jsonl-based offline flow
+      because detections are reused from input jsonl (YOLO not invoked).
+    - Reserved for future extensions (e.g., CLIP/Qwen or unified runtime handling).
     """
     _ = ctx  # reserved
 
