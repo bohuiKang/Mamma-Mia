@@ -23,6 +23,11 @@ def _get_native_fps(uri: str) -> float:
 
 
 def _load_det_map_jsonl(path: str) -> dict[int, list[Det]]:
+    """
+    Load detection results from jsonl in a robust way.
+    - Skip malformed lines
+    - Skip dets without bbox fields
+    """
     import json
 
     out: dict[int, list[Det]] = {}
@@ -31,7 +36,13 @@ def _load_det_map_jsonl(path: str) -> dict[int, list[Det]]:
             line = line.strip()
             if not line:
                 continue
-            rec = json.loads(line)
+
+            try:
+                rec = json.loads(line)
+            except Exception:
+                # malformed json line -> skip
+                continue
+
             fid = rec.get("frame_id")
             if fid is None:
                 continue
@@ -39,17 +50,33 @@ def _load_det_map_jsonl(path: str) -> dict[int, list[Det]]:
             dets_in = rec.get("dets", []) or []
             dets: list[Det] = []
             for d in dets_in:
-                dets.append(
-                    Det(
-                        x1=float(d["x1"]),
-                        y1=float(d["y1"]),
-                        x2=float(d["x2"]),
-                        y2=float(d["y2"]),
-                        score=float(d.get("score", d.get("conf", 0.0))),
-                        cls=int(d.get("cls", 0)),
+                try:
+                    x1 = d.get("x1")
+                    y1 = d.get("y1")
+                    x2 = d.get("x2")
+                    y2 = d.get("y2")
+                    if x1 is None or y1 is None or x2 is None or y2 is None:
+                        continue
+
+                    score = d.get("score", d.get("conf", 0.0))
+                    cls = d.get("cls", 0)
+
+                    dets.append(
+                        Det(
+                            x1=float(x1),
+                            y1=float(y1),
+                            x2=float(x2),
+                            y2=float(y2),
+                            score=float(score or 0.0),
+                            cls=int(cls or 0),
+                        )
                     )
-                )
+                except Exception:
+                    # malformed det -> skip
+                    continue
+
             out[int(fid)] = dets
+
     return out
 
 
@@ -80,7 +107,11 @@ def main() -> None:
     ap.add_argument("--gc_seconds", type=float, default=2.0)
 
     # NEW: dets injection (skip YOLO if provided)
-    ap.add_argument("--dets_jsonl", default=None, help="Optional det jsonl (realtime output). If set, YOLO is skipped.")
+    ap.add_argument(
+        "--dets_jsonl",
+        default=None,
+        help="Optional det jsonl (realtime output). If set, YOLO is skipped.",
+    )
 
     args = ap.parse_args()
 
@@ -101,10 +132,13 @@ def main() -> None:
     sel = EventSelector(EventConfig(min_hits=args.min_hits, max_gap_ms=args.max_gap_ms))
 
     ring = RingBuffer(keep_ms=args.pre_ms)
-    writer = EventClipWriter(ClipConfig(out_dir=args.out_dir, pre_ms=args.pre_ms, post_ms=args.post_ms, fps=args.fps))
+    writer = EventClipWriter(
+        ClipConfig(out_dir=args.out_dir, pre_ms=args.pre_ms, post_ms=args.post_ms, fps=args.fps)
+    )
 
     ending: dict[str, int] = {}
     active_ids: set[str] = set()
+    metas: dict[str, ClipMeta] = {}
 
     t0 = time.time()
     for pkt in src.packets():
@@ -113,7 +147,7 @@ def main() -> None:
             frame_id=pkt.frame_id,
             src_pos_msec=pkt.src_pos_msec,
             src_pos_frames=pkt.src_pos_frames,
-            frame_bgr=pkt.frame_bgr
+            frame_bgr=pkt.frame_bgr,
         )
         ring.push(item)
 
@@ -127,6 +161,9 @@ def main() -> None:
 
         # write ongoing sessions
         for eid in list(active_ids):
+            meta = metas.get(eid)
+            if meta is not None:
+                meta.source_end_frame_id = int(item.frame_id)
             writer.on_frame(eid, item)
 
         for e in events:
@@ -139,32 +176,36 @@ def main() -> None:
                     camera_id=args.camera_id,
                     search_id=args.search_id,
                     priority=int(args.priority),
-
                     start_ts_ms=e.start_ts_ms,
                     end_ts_ms=e.end_ts_ms,
                     pre_ms=args.pre_ms,
                     post_ms=args.post_ms,
-
                     reason=e.reason,
                     frames_seen=e.frames_seen,
-
-                    x1=e.x1, y1=e.y1, x2=e.x2, y2=e.y2,
+                    x1=e.x1,
+                    y1=e.y1,
+                    x2=e.x2,
+                    y2=e.y2,
                     score=e.score,
                     cls=e.cls,
-
                     source_uri=source_uri,
                     source_native_fps=native_fps,
                     source_start_frame_id=int(pkt.frame_id),
-                    source_end_frame_id=int(pkt.frame_id),
+                    source_end_frame_id=int(pkt.frame_id),  # will be updated every frame
                 )
 
                 writer.on_start(meta, pre_frames)
                 active_ids.add(e.event_id)
-                print(f"CLIP_START event_id={e.event_id} pre_frames={len(pre_frames)} out={args.out_dir}")
+                metas[e.event_id] = meta
+                print(
+                    f"CLIP_START event_id={e.event_id} pre_frames={len(pre_frames)} out={args.out_dir}"
+                )
 
             elif e.status == "END":
                 ending[e.event_id] = e.end_ts_ms + args.post_ms
-                print(f"CLIP_END_REQUEST event_id={e.event_id} deadline_ts={ending[e.event_id]}")
+                print(
+                    f"CLIP_END_REQUEST event_id={e.event_id} deadline_ts={ending[e.event_id]}"
+                )
 
         # finalize if deadline passed
         for eid, dl in list(ending.items()):
@@ -172,6 +213,7 @@ def main() -> None:
                 writer.on_end(eid, [])
                 active_ids.discard(eid)
                 ending.pop(eid, None)
+                metas.pop(eid, None)
                 print(f"CLIP_FINALIZED event_id={eid}")
 
         if (time.time() - t0) >= args.seconds:
@@ -180,6 +222,7 @@ def main() -> None:
     # flush remaining
     for eid in list(active_ids):
         writer.on_end(eid, [])
+        metas.pop(eid, None)
         print(f"CLIP_FINALIZED event_id={eid} (flush)")
 
     print("DONE")
