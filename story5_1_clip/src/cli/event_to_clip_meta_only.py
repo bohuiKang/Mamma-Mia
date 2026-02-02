@@ -22,7 +22,6 @@ def main() -> None:
     ap.add_argument("--post_ms", type=int, default=5000)
     ap.add_argument("--min_hits", type=int, default=5)
     ap.add_argument("--max_gap_ms", type=int, default=1200)
-
     args = ap.parse_args()
 
     cfg = OfflineMetaOnlyConfig(

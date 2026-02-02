@@ -11,8 +11,7 @@ from typing import Optional
 
 def _find_repo_root(p: Path) -> Path:
     """
-    Find repository root by walking up until `.git` or `pyproject.toml` is found.
-    Falls back to parent if nothing found (best effort).
+    Best-effort repo root discovery (avoid fragile relative cwd).
     """
     cur = p
     while True:
@@ -29,7 +28,7 @@ class OfflineVideoInferConfig:
     fps: float = 5.0
     out_dir: str = "outputs/events"
 
-    # offline meta-only pipeline inputs
+    # offline meta-only inputs
     dets_jsonl: str = "outputs/fed_results/realtime_video_results.jsonl"
     camera_id: str = "cam-sample"
     search_id: str = "search-sample"
@@ -39,16 +38,15 @@ class OfflineVideoInferConfig:
     min_hits: int = 5
     max_gap_ms: int = 1200
 
-    # NOTE: structure-unify 이후 실제 모듈 경로로 갱신 필요할 수 있음
+    # NOTE: structure change may relocate this module; update if needed later.
     entry_module: str = "story5_1_clip.src.cli.event_to_clip_meta_only"
 
 
 def infer_video_offline(cfg: OfflineVideoInferConfig, uri: str) -> dict:
     """
-    Run offline meta-only pipeline (subprocess).
+    Run offline meta-only flow using dets_jsonl produced by realtime.
     """
     t0 = time.time()
-
     repo_root = _find_repo_root(Path(__file__).resolve())
 
     cmd = [
