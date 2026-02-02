@@ -173,12 +173,12 @@ PY
 시간 관련 정리
 
 ## db.schema.py
-`cam_id` : 카메라 id
+`cctv_id` : 카메라 id
 `session` : 녹화 실행한 구간 느낌 , 서비스 재시작 재부팅 하는 경우에 session 없으면 재시작 전/후 파일이 섞여서 추적이 어려움
 `fragment_id` : 조각난 파일 번호
 `segment_path UNIQUE` : 파일 경로 (유일키로 사용하기 좋음
 )
-`start_ts_ms`, `end_ts_ms` : 세그먼트 시작시간 끝시간
+`segment_start_ts_ms`, `segment_end_ts_ms` : 세그먼트 시작시간 끝시간
 `start_iso`, `end_iso`: 사람이 확인하기 쉬운 문자열
 `start_pts_ns`,`end_pts_ns` : 영상 스트림 내부 시간축에서 어디인지
 `duration_ms` : 세그먼트의 시간 (길이)

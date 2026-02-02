@@ -5,7 +5,7 @@ import sqlite3
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS segments (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  cam_id TEXT NOT NULL,
+  cctv_id TEXT NOT NULL,
   session TEXT NOT NULL,
 
   fragment_id INTEGER,
@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS segments (
 
   notes TEXT
 );
-CREATE INDEX IF NOT EXISTS idx_segments_cam_time ON segments(cam_id, start_ts_ms, end_ts_ms);
+CREATE INDEX IF NOT EXISTS idx_segments_cam_time ON segments(cctv_id, start_ts_ms, end_ts_ms);
 CREATE INDEX IF NOT EXISTS idx_segments_time ON segments(start_ts_ms, end_ts_ms);
 CREATE INDEX IF NOT EXISTS idx_segments_deleted ON segments(deleted_at_ms);
 """

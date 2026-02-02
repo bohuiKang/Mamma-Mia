@@ -21,7 +21,7 @@ class SegmentRepo:
     def insert_open(
         self,
         *,
-        cam_id: str,
+        cctv_id: str,
         session: str,
         fragment_id: int,
         path: str,
@@ -36,10 +36,10 @@ class SegmentRepo:
     ) -> None:
         cur = self.conn.execute(
             """INSERT OR IGNORE INTO segments
-               (cam_id, session, fragment_id, segment_path, start_ts_ms, start_iso,
+               (cctv_id, session, fragment_id, segment_path, start_ts_ms, start_iso,
                 mode, width, height, fps, bitrate_kbps, notes)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (cam_id, session, fragment_id, path, start_ts_ms, start_iso,
+            (cctv_id, session, fragment_id, path, start_ts_ms, start_iso,
              mode, width, height, fps, bitrate_kbps, notes)
         )
         self.conn.commit()
@@ -102,17 +102,17 @@ class SegmentRepo:
         return [r[0] for r in cur.fetchall()]
 
     # 시간 범위와 겹치는 세그먼트 조회
-    def query_overlap(self, cam_id: str, *, start_ms: int, end_ms: int) -> List[SegmentRow]:
+    def query_overlap(self, cctv_id: str, *, start_ms: int, end_ms: int) -> List[SegmentRow]:
         rows = self.conn.execute(
             """SELECT segment_path, start_ts_ms, end_ts_ms
                FROM segments
-               WHERE cam_id=?
+               WHERE cctv_id=?
                  AND deleted_at_ms IS NULL
                  AND end_ts_ms IS NOT NULL
                  AND start_ts_ms < ?
                  AND end_ts_ms > ?
                ORDER BY start_ts_ms ASC""",
-            (cam_id, end_ms, start_ms)
+            (cctv_id, end_ms, start_ms)
         ).fetchall()
         out: List[SegmentRow] = []
         for seg_path, st, ed in rows:
@@ -120,16 +120,16 @@ class SegmentRepo:
         return out
 
     # 가장 최신 닫힌 세그먼트 1개 뽑는 함수 - 실시간 화면 분석 대비 
-    def latest_closed(self, cam_id: str) -> Optional[str]:
+    def latest_closed(self, cctv_id: str) -> Optional[str]:
         cur = self.conn.execute(
             """SELECT segment_path
             FROM segments
-            WHERE cam_id=?
+            WHERE cctv_id=?
                 AND deleted_at_ms IS NULL
                 AND end_ts_ms IS NOT NULL
             ORDER BY end_ts_ms DESC
             LIMIT 1""",
-            (cam_id,)
+            (cctv_id,)
         )
         row = cur.fetchone()
         return row[0] if row else None

@@ -49,7 +49,7 @@ def main():
         base = Config()
         cfg = Config(
             device=args.device if args.device is not None else base.device,
-            cam_id=args.cam_id if args.cam_id is not None else base.cam_id,
+            cctv_id=args.cctv_id if args.cctv_id is not None else base.cctv_id,
             root_dir=args.root if args.root is not None else base.root_dir,
             width=args.width if args.width is not None else base.width,
             height=args.height if args.height is not None else base.height,
@@ -74,7 +74,7 @@ def main():
         db_path = os.path.join(args.root, "metadata.sqlite3")
         out = extract_clip(
             db_path=db_path,
-            cam_id=args.cam_id,
+            cctv_id=args.cctv_id,
             start_ms=start_ms,
             end_ms=end_ms,
             out_path=args.out,
