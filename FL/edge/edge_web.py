@@ -22,7 +22,7 @@ def add_task(task_type, payload=None):
     return new_task
 
 
-@app.route('/update-model', methods=['POST'])
+@app.route('/update_model', methods=['POST'])
 def update_model():
     if 'model_file' not in request.files:
         return jsonify({"error": "No model file provided"}), 400
@@ -45,7 +45,7 @@ def update_model():
 @app.route('/train', methods=['POST'])
 def start_train():
     data = request.json # 훈련 하이퍼파라미터 등 수신
-    task = add_task('TRAIN', payload=json.dumps(data))
+    task = add_task('TRAIN', payload=data)
     return jsonify({"message": "Train task queued", "id": task.id}), 201
 
 
@@ -62,10 +62,9 @@ def stop_train():
 @app.route('/search', methods=['POST'])
 def start_search():
     # 추후 시간이 충분할 경우 DB에 필요한 데이터만 적재하는 식으로 변환할 예정
-    data = request.json
-    new_task = add_task('SEARCH', payload=data)
-    
-    return jsonify({"status": "queued", "id": new_task.id}), 201
+    data = request.json # 훈련 하이퍼파라미터 등 수신
+    task = add_task('SEARCH', payload=data)
+    return jsonify({"message": "Search task queued", "id": task.id}), 201
 
 
 @app.route('/search', methods=['DELETE'])

@@ -1,0 +1,4 @@
+# Edge Redis direct ingest (standalone) minimal deps
+# - Intended for running edge_ingest/ingest_event_to_redis.py only
+# - Keep lightweight to reduce image size and build time
+redis==7.1.0

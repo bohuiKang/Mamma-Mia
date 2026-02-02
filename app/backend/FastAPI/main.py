@@ -5,7 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from api.v1.endpoints import auth, audit, admin, cctv, search
 from database import init_db
 
-app = FastAPI(title="MIA-SEARCH API", version="1.0.0")
+app = FastAPI(title="MAMMA-MIA API", version="1.0.0")
 
 # 환경/원본 처리
 ENV = os.getenv("ENV", "development").lower()   # "production"일 때 더 엄격하게
