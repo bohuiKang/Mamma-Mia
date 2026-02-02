@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAuthStore } from "@/lib/auth-store";
+import { useSearchStore } from "@/lib/store";
 import {
     Tooltip,
     TooltipContent,
@@ -24,6 +25,7 @@ import Image from "next/image";
 export function MainNav() {
     const pathname = usePathname();
     const { isAdmin, logout } = useAuthStore();
+    const { resetStore } = useSearchStore();
 
     const menuItems = [
         {
@@ -82,7 +84,10 @@ export function MainNav() {
                     <Tooltip>
                         <TooltipTrigger asChild>
                             <button
-                                onClick={logout}
+                                onClick={() => {
+                                    resetStore();
+                                    logout();
+                                }}
                                 className="p-3 rounded-xl text-slate-400 hover:bg-red-500/10 hover:text-red-500 transition-all duration-200"
                             >
                                 <LogOut className="w-6 h-6" />
