@@ -26,4 +26,10 @@ class Settings:
     )
     EDGE_PORT = int(os.getenv("EDGE_PORT", 8001)) # 엣지 AI 포트 가정
 
+    # 운영 정책
+    # - search:{search_id} 는 1일 보관
+    SEARCH_TTL_SEC = int(os.getenv("SEARCH_TTL_SEC", 86400))
+    # - 전체 시스템에서 동시에 활성 search 는 1개
+    ACTIVE_SEARCH_KEY = os.getenv("ACTIVE_SEARCH_KEY", "active_search")
+
 settings = Settings()

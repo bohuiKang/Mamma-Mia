@@ -48,6 +48,24 @@ async def start_search(req: SearchRequest, background_tasks: BackgroundTasks):
         print(f"[Central] Query Generated: {english_query}")
 
         # 2) Redis에 검색 정보 저장
+        #    운영 정책:
+        #    - 전체 시스템에서 동시에 활성 search 는 1개
+        #    - search:{search_id} 는 1일 보관(TTL)
+        active_key = settings.ACTIVE_SEARCH_KEY
+        old_search_id = await redis_client.get(active_key)
+        if old_search_id:
+            if isinstance(old_search_id, (bytes, bytearray)):
+                old_search_id = old_search_id.decode("utf-8", errors="ignore")
+            else:
+                old_search_id = str(old_search_id)
+
+            # ✅ 새로운 search_id가 오면 이전 search:{id} 는 즉시 삭제
+            if old_search_id and old_search_id != req.search_id:
+                await redis_client.delete(f"search:{old_search_id}")
+
+        # ✅ 현재 search_id 를 활성 search로 기록
+        await redis_client.set(active_key, req.search_id)
+
         key = f"search:{req.search_id}"
         async with redis_client.pipeline() as pipe:
             await pipe.hset(key, mapping={
@@ -56,10 +74,11 @@ async def start_search(req: SearchRequest, background_tasks: BackgroundTasks):
                 "start_time": req.search_start_time,
                 "end_time": req.search_end_time,
             })
+            await pipe.expire(key, settings.SEARCH_TTL_SEC)
             await pipe.execute()
 
         # 3) 엣지 트리거는 background task로 수행
-        background_tasks.add_task(trigger_edge_devices, req.cctv_ids, req.dict())
+        background_tasks.add_task(trigger_edge_devices, req.cctv_ids, req.model_dump())
 
         return {"status": "success", "message": "Search initiated", "english_query": english_query}
 
