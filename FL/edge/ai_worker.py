@@ -9,7 +9,7 @@ import torch
 import gc
 import time
 
-from ...story6_1_federated_io.src.fed_io import OfflineVideoInferConfig, infer_video_offline, RealtimeVideoInferConfig, infer_video_realtime
+from ...hw_ai.federated import infer_video_offline_from_jsonl, infer_video_realtime, OfflineVideoInferConfig, RealtimeVideoInferConfig
 from edge_fl_util import train_and_send
 
 def get_latest_pending_tasks_by_type():
@@ -104,7 +104,7 @@ if __name__ == "__main__":
                 cfg = OfflineVideoInferConfig() # text는 미리 넣어두기!
                 
                 if search_id != new_task_id:
-                    search_target = fetch_search_targets(start_time, end_time)
+                    search_target = fetch_search_targets(start_time, end_time) # 여기서 가장 최신 데이터가 분석 안되어 있을 경우 YOLO를 한번 돌려주자.
                     end_task("SEARCH", new_task_id)
             
             if search_target:
