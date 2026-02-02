@@ -6,13 +6,17 @@ from ultralytics.models import YOLO
 from ultralytics.data.utils import check_det_dataset
 from ultralytics.data.dataset import YOLODataset
 import torch
+
 import gc
 import time
+from datetime import datetime
+from typing import Optional, Dict, Any
 
-from ...story6_1_federated_io.src.fed_io import OfflineVideoInferConfig, infer_video_offline, RealtimeVideoInferConfig, infer_video_realtime
+from hw_ai.federated import infer_video_offline_from_jsonl, infer_video_realtime, OfflineVideoInferConfig, RealtimeVideoInferConfig, InferContext
+from hw_ai.detect.yolo_runner import YoloConfig
 from edge_fl_util import train_and_send
 
-def get_latest_pending_tasks_by_type():
+def get_latest_pending_tasks_by_type() -> Optional[Dict[str, Any]]:
     # 현재 필요한 작업이 무엇인지 확인하는 함수
     with app.app_context():
         # 2. 우선순위 정의 (RELOAD_MODEL > SEARCH > TRAIN)
@@ -42,7 +46,7 @@ def get_latest_pending_tasks_by_type():
         return task_dict
 
 
-def end_task(task_type, task_id=None):
+def end_task(task_type: str, task_id: Optional[int]=None):
     # 한번에 하나의 요청만 처리할 수 있는 특성상, 그리고 공간의 효율상 데이터베이스에서 지우는 방식으로 구현
     with app.app_context():
         if task_type == "SEARCH" and task_id is not None:
@@ -57,7 +61,7 @@ def end_task(task_type, task_id=None):
         db.session.commit()
 
 
-def fetch_unsearched_video():
+def fetch_unsearched_video() -> Optional[Segment]:
     with app.app_context():
         target_segment = Segment.query.filter(
             Segment.json_file_path == None,
@@ -67,65 +71,147 @@ def fetch_unsearched_video():
     return target_segment
 
 
-def save_json_path(yolo_target, path):
+def save_json_path(yolo_target: Segment, path: str) -> None:
     with app.app_context():
         # DB 세션에서 객체를 다시 가져오거나 merge해서 업데이트
         target_record = Segment.query.get(yolo_target.id)
-        target_record.json_file_path = path
-        db.session.commit()
+        if target_record:
+            target_record.json_file_path = path
+            db.session.commit()
+
+def end_search(add_working: bool = False):
+    with app.app_context():
+        # 1. 가장 최신 SEARCH 태스크 하나를 찾음
+        latest_task = Task.query.filter(Task.task_type == "SEARCH")\
+                                .order_by(Task.created_at.desc())\
+                                .first()
+
+        if latest_task:
+            # 기준이 되는 최신 태스크의 생성 시간
+            latest_time = latest_task.created_at
+
+            if add_working:
+                # [CASE A] 새로운 작업 시작: 현재 최신 태스크보다 '먼저(과거에)' 생성된 것들만 삭제
+                Task.query.filter(
+                    Task.task_type == "SEARCH",
+                    Task.created_at < latest_time
+                ).delete()
+                
+                # 현재 잡은 태스크 상태 변경
+                latest_task.status = 'WORKING'
+                
+            else:
+                # [CASE B] 종료 시점
+                if latest_task.status == 'WORKING':
+                    # 현재 WORKING인 것(포함 그 이전 것)들 모두 청소
+                    Task.query.filter(
+                        Task.task_type == "SEARCH",
+                        Task.created_at <= latest_time
+                    ).delete()
+                else:
+                    # 그 외의 경우(이미 대기 중인 것들이 있다면) 과거 것만 정리
+                    Task.query.filter(
+                        Task.task_type == "SEARCH",
+                        Task.created_at < latest_time
+                    ).delete()
+
+            db.session.commit()
+
+
+def fetch_search_targets(start_time, end_time):
+    """
+    지정된 시간 범위 내의 비디오 세그먼트 리스트를 반환합니다.
+    start_time, end_time은 밀리초(ms) 단위 epoch time을 가정합니다.
+    """
+    st_dt = datetime.fromisoformat(start_time.replace('Z', ''))
+    et_dt = datetime.fromisoformat(end_time.replace('Z', ''))
+
+    # 2. datetime을 밀리초(ms) 단위 타임스탬프로 변환 (DB 저장 형식)
+    st_ms = int(st_dt.timestamp() * 1000)
+    et_ms = int(et_dt.timestamp() * 1000)
+
+    with app.app_context():
+        # 1. 조건 필터링
+        # - 시작 시간이 범위 내에 있거나
+        # - 삭제되지 않은 데이터여야 함
+        stmt = (
+            Segment.query.filter(
+                Segment.start_ts_ms >= st_ms,
+                Segment.start_ts_ms <= et_ms,
+                Segment.deleted_at_ms == None
+            )
+            .order_by(Segment.start_ts_ms.asc()) # 시간순 정렬
+        )
+        
+        segments = stmt.all()
+        
+        print(f"Found {len(segments)} segments between {start_time} and {end_time}")
+        
+        return segments
+
 
 if __name__ == "__main__":
     cfg = RealtimeVideoInferConfig(weights="models/model.pt")
+    context = InferContext()
     current_model_type = 'YOLO'
     search_id = -1
     search_target = []
     while True: # AI 워커는 항시 작동을 가정함
         current_task = get_latest_pending_tasks_by_type()
-        if current_task and current_task['task_type'] == 'RELOAD_MODEL': # 리로드 작업: 완료
+        if current_task and current_task['task_type'] == 'RELOAD_MODEL':
             # YOLO 모델 리로드
             print("Reloading YOLO Model...")
-            del cfg
-            gc.collect()
-            torch.cuda.empty_cache()
-            
+            context.close()
             cfg = RealtimeVideoInferConfig(weights="models/model.pt")
+            context.get_yolo(YoloConfig(weights="models/model.pt"))
             current_model_type = 'YOLO'
 
             end_task("RELOAD_MODEL")
 
-        elif current_task and current_task['task_type'] == 'SEARCH': # 서치 컨트롤하는 로직이 필요하여 구현중입니다.
+        elif current_task and current_task['task_type'] == 'SEARCH':
+            """
+            추가 구현 필요 내용
+            1. infer_video_offline_from_jsonl 가져오기
+            2. fetch 함수가 필요한 데이터만 dict 등의 형태로 가져오도록 만들기
+            3. 중간 yolo 확인 로직 돌리는 부분 구현
+            """
             new_task_id = current_task['id']
             # 이 과정에서 모델 코어를 VLM으로 사용할 예정이므로 모델 교체
             if current_model_type != 'VLM' or search_id != new_task_id: # 현재 검색 대상은 payload에서 가져올 예정
-                del cfg
-                gc.collect()
-                torch.cuda.empty_cache()
+                context.close()
+                current_model_type = 'VLM'
 
-                cfg = OfflineVideoInferConfig() # text는 미리 넣어두기!
-                
                 if search_id != new_task_id:
+                    start_time = current_task['payload']['search_start_time']
+                    end_time = current_task['payload']['search_end_time']
                     search_target = fetch_search_targets(start_time, end_time)
-                    end_task("SEARCH", new_task_id)
+                    # 전체 데이터 확인하면서 YOLO 돌리지 않은 데이터 있으면 여기서 돌려주자!
+                    end_search(add_working=True)
+                    search_id = new_task_id
+                    print('search_target_loaded')
             
             if search_target:
-                infer_video_offline(cfg, search_target[0])
+                # infer_video_offline_from_jsonl() <- 완성되면 구현해서 필요한 데이터를 전달할 예정
                 search_target.pop(0)
 
-            if not search_target:
-                end_task("SEARCH")
+            else:
+                end_search(add_working=False)
                 search_id = -1
+                print('search ended')
 
-        elif current_task and current_task['task_type'] == 'TRAIN': # 훈련 컨트롤 작업: 데이터셋 뽑는 과정이 필요하여 구현중입니다.
-            # 훈련용으로 사용할 모델을 불러오기
+        elif current_task and current_task['task_type'] == 'TRAIN':
+            """
+            추가 필요 내용
+            1. 데이터 생성 및 YoloDataset 적용
+            """
             if current_model_type != 'YOLO':
-                del cfg
-                gc.collect()
-                torch.cuda.empty_cache()
+                context.close()
                 cfg = RealtimeVideoInferConfig(weights="models/model.pt")
+                context.get_yolo(YoloConfig(weights="models/model.pt"))
                 current_model_type = 'YOLO'
             # 훈련 데이터 생성
             # 생성된 데이터를 바탕으로 훈련 가동
-            # 전체적으로 약 2분 정도 소요 예정
+            # 전체적으로 최대 6분 정도 소요 예정
             # 현재 작성된 코드는 임시 코드로, 나중에 로컬 파일을 이용한 데이터셋 생성기를 구현할 예정
             data_info = check_det_dataset('coco128.yaml')
             dataset = YOLODataset(
@@ -134,7 +220,7 @@ if __name__ == "__main__":
                 augment=True,
                 cache=False
             )
-            model = YOLO("yolov8n.pt") # config 내 정의되어 있는 모델로 바꿀 예정
+            model = context._yolo
 
             # 2. Gradient 추출 및 전송
             train_and_send(model, dataset)
@@ -142,14 +228,12 @@ if __name__ == "__main__":
 
         else: # 일반 YOLO
             if current_model_type != 'YOLO': 
-                del cfg
-                gc.collect()
-                torch.cuda.empty_cache()
+                context.close()
                 cfg = RealtimeVideoInferConfig(weights="models/model.pt")
                 current_model_type = 'YOLO'
             yolo_target = fetch_unsearched_video()
             if yolo_target:
-                data = infer_video_realtime(cfg, yolo_target.segment_path)
+                data = infer_video_realtime(cfg, yolo_target.segment_path, ctx=context)
                 save_json_path(yolo_target, data['out_path'])
             else:
                 time.sleep(10)

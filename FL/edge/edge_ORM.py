@@ -24,15 +24,15 @@ class Segment(db.Model):
     __tablename__ = 'segments'
     
     id = db.Column(db.Integer, primary_key=True, autoincrement=True)
-    cam_id = db.Column(db.String(50), nullable=False)
+    cctv_id = db.Column(db.String(50), nullable=False)
     session = db.Column(db.String(100), nullable=False)
 
     fragment_id = db.Column(db.Integer)
-    segment_path = db.Column(db.String(255), nullable=False, unique=True) # UNIQUE 추가
+    source_path = db.Column(db.String(255), nullable=False, unique=True) # UNIQUE 추가
 
     # 시간 정보 (ms/iso)
-    start_ts_ms = db.Column(db.BigInteger, nullable=False) # INTEGER NOT NULL
-    end_ts_ms = db.Column(db.BigInteger)
+    segment_start_ts_ms = db.Column(db.BigInteger, nullable=False) # INTEGER NOT NULL
+    segment_end_ts_ms = db.Column(db.BigInteger)
     start_iso = db.Column(db.String(30), nullable=False)   # TEXT NOT NULL
     end_iso = db.Column(db.String(30))
 
@@ -46,7 +46,7 @@ class Segment(db.Model):
     mode = db.Column(db.String(20))
     width = db.Column(db.Integer)
     height = db.Column(db.Integer)
-    fps = db.Column(db.Integer)
+    source_native_fps = db.Column(db.Integer)
     bitrate_kbps = db.Column(db.Integer)
 
     # 비디오 설명 json 데이터
@@ -60,8 +60,8 @@ class Segment(db.Model):
 
     # 인덱스 설정 (주신 스키마의 인덱스 로직 그대로 반영)
     __table_args__ = (
-        Index('idx_segments_cam_time', 'cam_id', 'start_ts_ms', 'end_ts_ms'),
-        Index('idx_segments_time', 'start_ts_ms', 'end_ts_ms'),
+        Index('idx_segments_cam_time', 'cctv_id', 'segment_start_ts_ms', 'segment_end_ts_ms'),
+        Index('idx_segments_time', 'segment_start_ts_ms', 'segment_end_ts_ms'),
         Index('idx_segments_deleted', 'deleted_at_ms'),
     )
 

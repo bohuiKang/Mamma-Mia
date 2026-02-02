@@ -2,6 +2,9 @@ from __future__ import annotations
 
 from dataclasses import asdict
 from typing import Optional, Dict, Any
+import gc
+
+import torch
 
 from hw_ai.detect.yolo_runner import YoloRunner, YoloConfig
 
@@ -18,6 +21,8 @@ class InferContext:
     def __init__(self) -> None:
         self._yolo: Optional[YoloRunner] = None
         self._yolo_sig: Optional[Dict[str, Any]] = None
+        self._clip = None
+        self._clip_sig = None
 
     # ---- context manager ----
     def __enter__(self) -> "InferContext":
@@ -28,8 +33,20 @@ class InferContext:
 
     def close(self) -> None:
         # best-effort release hooks (if runners provide them later)
-        self._yolo = None
-        self._yolo_sig = None
+        if self._yolo is not None:
+            del self._yolo
+            del self._yolo_sig
+            self._yolo = None
+            self._yolo_sig = None
+
+        if self._clip is not None:
+            del self._clip
+            del self._clip_sig
+            self._clip = None
+            self._clip_sig = None
+
+        gc.collect()
+        torch.cuda.empty_cache()
 
     # ---- YOLO cache ----
     def get_yolo(self, cfg: YoloConfig) -> YoloRunner:
@@ -42,3 +59,7 @@ class InferContext:
         self._yolo = YoloRunner(cfg)
         self._yolo_sig = sig
         return self._yolo
+    
+    # ---- CLIP cache ----
+    def get_CLIP(self, cfg):
+        pass
