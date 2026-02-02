@@ -1,0 +1,157 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://example.local/event_package_v1.schema.json",
+  "title": "EventPackage v1",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "event_id",
+    "camera_id",
+    "track_id",
+    "created_ts_ms",
+    "event_start_ts_ms",
+    "event_end_ts_ms",
+    "clip_start_ts_ms",
+    "clip_end_ts_ms",
+    "source",
+    "query",
+    "match",
+    "artifacts"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "event_package_v1"
+    },
+
+    "event_id": {
+      "type": "string",
+      "description": "ULID/UUID generated at edge for idempotency"
+    },
+
+    "camera_id": {
+      "type": "string",
+      "description": "Primary camera identifier (required for central indexing)"
+    },
+
+    "device_id": {
+      "type": "string",
+      "description": "Edge device identifier (optional)"
+    },
+
+    "track_id": {
+      "oneOf": [{ "type": "integer" }, { "type": "string" }]
+    },
+
+    "created_ts_ms": { "type": "integer", "minimum": 0 },
+
+    "event_start_ts_ms": {
+      "type": "integer",
+      "description": "Semantic event start (condition satisfied)"
+    },
+    "event_end_ts_ms": {
+      "type": "integer",
+      "description": "Semantic event end"
+    },
+    "clip_start_ts_ms": {
+      "type": "integer",
+      "description": "Actual clip start (including pre-buffer)"
+    },
+    "clip_end_ts_ms": {
+      "type": "integer",
+      "description": "Actual clip end (including post-buffer)"
+    },
+
+    "source": {
+      "type": "object",
+      "required": ["camera_id"],
+      "additionalProperties": false,
+      "properties": {
+        "camera_id": { "type": "string" },
+        "uri": { "type": "string" },
+        "segment": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "segment_id": { "type": "string" },
+            "segment_uri": { "type": "string" },
+            "segment_start_ts_ms": { "type": "integer" },
+            "segment_end_ts_ms": { "type": "integer" },
+            "event_offset_start_ms": { "type": "integer" },
+            "event_offset_end_ms": { "type": "integer" }
+          }
+        }
+      }
+    },
+
+    "query": {
+      "type": "object",
+      "required": ["text_filter_enabled"],
+      "additionalProperties": false,
+      "properties": {
+        "text_filter_enabled": { "type": "boolean" },
+        "raw_text": { "type": "string" },
+        "normalized_text": { "type": "string" },
+        "dsl": { "type": "object" }
+      }
+    },
+
+    "match": {
+      "type": "object",
+      "required": ["match_score", "criteria"],
+      "additionalProperties": false,
+      "properties": {
+        "match_score": { "type": "number" },
+        "criteria": {
+          "type": "object",
+          "required": [
+            "start_threshold",
+            "start_min_duration_ms",
+            "cooldown_ms",
+            "end_on_track_lost"
+          ],
+          "properties": {
+            "start_threshold": { "type": "number" },
+            "start_min_duration_ms": { "type": "integer" },
+            "cooldown_ms": { "type": "integer" },
+            "end_on_track_lost": { "type": "boolean" }
+          }
+        },
+        "decision": {
+          "type": "object",
+          "properties": {
+            "start_confirmed_ts_ms": { "type": "integer" },
+            "end_reason": { "type": "string" }
+          }
+        }
+      }
+    },
+
+    "artifacts": {
+      "type": "object",
+      "required": ["clip"],
+      "additionalProperties": false,
+      "properties": {
+        "clip": {
+          "type": "object",
+          "required": ["filename"],
+          "properties": {
+            "filename": { "type": "string", "const": "clip.mp4" },
+            "duration_ms": { "type": "integer" },
+            "fps": { "type": "number" },
+            "width": { "type": "integer" },
+            "height": { "type": "integer" }
+          }
+        },
+        "thumb": {
+          "type": "object",
+          "properties": {
+            "filename": { "type": "string" },
+            "ts_ms": { "type": "integer" }
+          }
+        }
+      }
+    }
+  }
+}
