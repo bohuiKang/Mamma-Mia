@@ -162,3 +162,17 @@ story4_1_worker/queue/
 
 ### MIA Search Storage ###
 app/backend/FastAPI/storage/
+
+### main ai redis disk folder ### 
+MA/temp_ram_disk/
+MA/config.py
+MA/database.py
+# redis secrets
+deploy/.env
+
+# local env / artifacts
+.venv/
+outputs/
+yolov8n*.pt
+__pycache__/
+*.pyc
