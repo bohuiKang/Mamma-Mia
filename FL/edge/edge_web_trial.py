@@ -41,8 +41,16 @@ def start_search():
     url = 'http://localhost:5000/search' 
 
     # 2. with 문을 사용하여 파일을 안전하게 열고 닫기 (메모리 관리)
+    data = {
+        "search_id": "req-abc-123",
+        "raw_text": "빨간 가방을 든 남자",
+        "request_time": "2026-02-02T21:00:00",
+        "search_start_time": "2026-02-02T15:00:00",
+        "search_end_time": "2026-02-02T16:00:00"
+    }
+
     try:
-        response = requests.post(url, json={"mode": "fl_train"})
+        response = requests.post(url, json=data)
 
         # 3. 결과 출력
         print(f"상태 코드: {response.status_code}")
