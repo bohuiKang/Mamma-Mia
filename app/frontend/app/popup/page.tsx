@@ -196,24 +196,6 @@ function PopupContent() {
             clipRange={candidate.clipRange}
           />
 
-          {/* Thumbnail strip for realtime */}
-          {type === "realtime" && (
-            <div className="p-3 border-t border-border bg-card">
-              <p className="text-xs text-muted-foreground mb-2">
-                최근 탐지 프레임
-              </p>
-              <div className="flex gap-2 overflow-x-auto">
-                {[...Array(6)].map((_, i) => (
-                  <div
-                    key={i}
-                    className="w-24 h-16 bg-muted rounded flex-shrink-0 flex items-center justify-center"
-                  >
-                    <Camera className="w-4 h-4 text-muted-foreground" />
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
 
           {/* Meta/Action Section */}
           <div className="p-4 border-t border-border bg-card">

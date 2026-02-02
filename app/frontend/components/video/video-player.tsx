@@ -128,9 +128,9 @@ export function VideoPlayer({
         }
     };
 
-    // 타임라인 클릭 시 재생 지점 이동 (과거 영상 전용)
+    // 타임라인 클릭 시 재생 지점 이동
     const handleSeek = (e: React.MouseEvent<HTMLDivElement>) => {
-        if (!videoRef.current || type !== "past") return;
+        if (!videoRef.current || !videoUrl) return;
         const rect = e.currentTarget.getBoundingClientRect();
         const x = e.clientX - rect.left;
         const percentage = x / rect.width;
@@ -214,9 +214,7 @@ export function VideoPlayer({
 
                 {/* 타임스탬프 오버레이 */}
                 <div className="absolute top-4 right-4 px-2 py-1 bg-black/60 rounded text-xs font-mono text-white/90 z-20 backdrop-blur-md border border-white/5">
-                    {type === "realtime"
-                        ? new Date().toLocaleTimeString("ko-KR")
-                        : formatTimestamp(timestampIso)}
+                    {formatTimestamp(timestampIso)}
                 </div>
 
                 {/* 하단 컨트롤 도구 모음 (Hover 시 노출) */}
@@ -224,41 +222,39 @@ export function VideoPlayer({
                     className="absolute bottom-0 left-0 right-0 p-4 bg-gradient-to-t from-black/80 to-transparent z-20 opacity-0 group-hover/vplayer:opacity-100 transition-opacity"
                     onClick={(e) => e.stopPropagation()}
                 >
-                    {/* 재생 진행 바 및 클립 시간 표시 (과거 영상 전용) */}
-                    {type === "past" && (
-                        <div className="mb-3 group/progress">
-                            <div className="flex justify-between text-[10px] font-black text-white/80 mb-1.5 px-0.5 tracking-wider">
-                                <div className="flex items-center gap-1">
-                                    <Clock className="w-2.5 h-2.5" />
-                                    <span>{formatWallClockTime(clipRange?.startIso || timestampIso)}</span>
-                                </div>
-                                <div className="text-white bg-orange-500 border border-orange-400/50 px-1.5 rounded-sm scale-90 w-[72px] flex justify-center font-mono shadow-[0_0_10px_rgba(249,115,22,0.3)]">
-                                    {formatWallClockTime(clipRange?.startIso || timestampIso, currentTime)}
-                                </div>
-                                <span className="text-white/40">{formatWallClockTime(clipRange?.startIso || timestampIso, videoRef.current?.duration || 0)}</span>
+                    {/* 재생 진행 바 및 클립 시간 표시 */}
+                    <div className="mb-3 group/progress">
+                        <div className="flex justify-between text-[10px] font-black text-white/80 mb-1.5 px-0.5 tracking-wider">
+                            <div className="flex items-center gap-1">
+                                <Clock className="w-2.5 h-2.5" />
+                                <span>{formatWallClockTime(clipRange?.startIso || timestampIso)}</span>
                             </div>
-
-                            <div
-                                className="h-1 bg-white/10 rounded-full cursor-pointer relative"
-                                onClick={handleSeek}
-                            >
-                                <div className="absolute inset-0 h-full bg-primary/20 rounded-full opacity-0 group-hover/progress:opacity-100 transition-opacity" />
-                                <div
-                                    className="h-full bg-orange-500 transition-all relative z-10 rounded-full"
-                                    style={{
-                                        width: `${videoRef.current?.duration
-                                            ? (currentTime / videoRef.current.duration) * 100
-                                            : 0
-                                            }%`,
-                                    }}
-                                />
+                            <div className="text-white bg-orange-500 border border-orange-400/50 px-1.5 rounded-sm scale-90 w-[72px] flex justify-center font-mono shadow-[0_0_10px_rgba(249,115,22,0.3)]">
+                                {formatWallClockTime(clipRange?.startIso || timestampIso, currentTime)}
                             </div>
-                            <div className="flex justify-between text-[9px] text-white/40 mt-1 font-mono tracking-tight">
-                                <span>{formatVideoTime(currentTime)}</span>
-                                <span>{formatVideoTime(videoRef.current?.duration || 10)}</span>
-                            </div>
+                            <span className="text-white/40">{formatWallClockTime(clipRange?.startIso || timestampIso, videoRef.current?.duration || 0)}</span>
                         </div>
-                    )}
+
+                        <div
+                            className="h-1 bg-white/10 rounded-full cursor-pointer relative"
+                            onClick={handleSeek}
+                        >
+                            <div className="absolute inset-0 h-full bg-primary/20 rounded-full opacity-0 group/progress:opacity-100 transition-opacity" />
+                            <div
+                                className="h-full bg-orange-500 transition-all relative z-10 rounded-full"
+                                style={{
+                                    width: `${videoRef.current?.duration
+                                        ? (currentTime / videoRef.current.duration) * 100
+                                        : 0
+                                        }%`,
+                                }}
+                            />
+                        </div>
+                        <div className="flex justify-between text-[9px] text-white/40 mt-1 font-mono tracking-tight">
+                            <span>{formatVideoTime(currentTime)}</span>
+                            <span>{formatVideoTime(videoRef.current?.duration || 10)}</span>
+                        </div>
+                    </div>
 
                     {/* 재생 조작 및 부가 기능 버튼들 */}
                     <div className="flex items-center justify-between">
@@ -276,25 +272,23 @@ export function VideoPlayer({
                                 )}
                             </Button>
 
-                            {/* 배속 조절 UI (과거 영상 전용) */}
-                            {type === "past" && (
-                                <div className="flex items-center bg-white/5 rounded-lg p-0.5 gap-1 border border-white/10 backdrop-blur-sm">
-                                    {[0.5, 1, 2, 4].map((rate) => (
-                                        <button
-                                            key={rate}
-                                            onClick={() => setPlaybackRate(rate)}
-                                            className={cn(
-                                                "px-2 py-0.5 text-[9px] font-black rounded transition-all",
-                                                playbackRate === rate
-                                                    ? "bg-orange-500 text-white shadow-lg"
-                                                    : "text-white/40 hover:text-white"
-                                            )}
-                                        >
-                                            {rate}X
-                                        </button>
-                                    ))}
-                                </div>
-                            )}
+                            {/* 배속 조절 UI */}
+                            <div className="flex items-center bg-white/5 rounded-lg p-0.5 gap-1 border border-white/10 backdrop-blur-sm">
+                                {[0.5, 1, 2, 4].map((rate) => (
+                                    <button
+                                        key={rate}
+                                        onClick={() => setPlaybackRate(rate)}
+                                        className={cn(
+                                            "px-2 py-0.5 text-[9px] font-black rounded transition-all",
+                                            playbackRate === rate
+                                                ? "bg-orange-500 text-white shadow-lg"
+                                                : "text-white/40 hover:text-white"
+                                        )}
+                                    >
+                                        {rate}X
+                                    </button>
+                                ))}
+                            </div>
                         </div>
 
                         {/* 확대/축소 모드 전환 버튼 */}

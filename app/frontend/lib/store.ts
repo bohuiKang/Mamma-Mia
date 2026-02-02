@@ -16,35 +16,7 @@ export const DEMO_CAMERAS: CCTVCamera[] = [
   { id: "CAM03", name: "중앙 로비 CCTV", x_pos: 40.00, y_pos: 50.00, status: "online", location_name: "본관 엘리베이터 앞" },
 ];
 
-export const DEMO_PAST_CANDIDATES: Candidate[] = [
-  {
-    id: "past-001",
-    cameraId: "CAM01",
-    cameraName: "정문 입구 CCTV",
-    timestampIso: "2026-01-23T14:32:15",
-    similarity: 0.92,
-    thumbnailUrl: "/api/placeholder/120/80",
-    clipRange: { startIso: "2026-01-23T14:32:10", endIso: "2026-01-23T14:32:20" },
-  },
-  {
-    id: "past-002",
-    cameraId: "CAM03",
-    cameraName: "중앙 로비 CCTV",
-    timestampIso: "2026-01-23T14:28:45",
-    similarity: 0.87,
-    thumbnailUrl: "/api/placeholder/120/80",
-    clipRange: { startIso: "2026-01-23T14:28:40", endIso: "2026-01-23T14:28:50" },
-  },
-  {
-    id: "past-003",
-    cameraId: "CAM02",
-    cameraName: "후문 주차장 CCTV",
-    timestampIso: "2026-01-23T14:25:30",
-    similarity: 0.78,
-    thumbnailUrl: "/api/placeholder/120/80",
-    clipRange: { startIso: "2026-01-23T14:25:25", endIso: "2026-01-23T14:25:35" },
-  },
-];
+export const DEMO_PAST_CANDIDATES: Candidate[] = [];
 
 interface SearchStore {
   query: string;
@@ -159,7 +131,7 @@ export const useSearchStore = create<SearchStore>()(
               const filters = item.filters ? (typeof item.filters === 'string' ? JSON.parse(item.filters) : item.filters) : {};
               return {
                 id: item.search_id,
-                query: item.prompt,
+                query: item.raw_text || item.prompt,
                 startAtIso: filters.start_time || "",
                 endAtIso: filters.end_time || null,
                 selectedCctvIds: filters.cctv_ids || [],
@@ -230,8 +202,8 @@ export const useSearchStore = create<SearchStore>()(
             search_params: {
               raw_text: state.query,
               time_range: {
-                start_time: state.startDateTime,
-                end_time: state.useCurrentTime ? new Date().toISOString() : state.endDateTime
+                search_start_time: state.startDateTime,
+                search_end_time: state.useCurrentTime ? new Date().toISOString().slice(0, 16) : state.endDateTime
               },
               cctv_ids: onlineSelectedCctvIds
             }
@@ -285,30 +257,32 @@ export const useSearchStore = create<SearchStore>()(
           const { default: api } = await import("@/lib/api");
           const response: any = await api.get(`/api/v1/search/candidates/${searchId}`);
           if (Array.isArray(response)) {
-            // Use the API base URL from env or default
-            const API_BASE = process.env.NEXT_PUBLIC_API_BASE || 'http://localhost:8000';
+            const API_BASE = process.env.NEXT_PUBLIC_API_BASE || '';
 
             const mapped: Candidate[] = response.map((item: any) => {
-              const thumbnailPath = (item.images && item.images.length > 0) ? item.images[0].image_path : null;
-              const videoPath = (item.clips && item.clips.length > 0) ? item.clips[0].clip_path : null;
+              // CandidateRead 스키마 기반 매핑
+              const firstImage = (item.images && item.images.length > 0) ? item.images[0] : null;
+              const firstClip = (item.clips && item.clips.length > 0) ? item.clips[0] : null;
 
-              // DB의 label 값이 item.cctv.name으로 매핑되어 내려옴
+              const thumbnailPath = firstImage?.web_image_path;
+              const videoPath = firstClip?.web_clip_path;
+
               const displayCameraName = item.cctv?.name || item.cctv_id || "알 수 없는 카메라";
 
               return {
-                id: item.candidate_uuid || `past-${item.id}`,
+                id: item.event_uid,
                 dbId: item.id,
                 cameraId: item.cctv_id,
                 cameraName: displayCameraName,
                 timestampIso: item.seen_at,
-                similarity: item.top_score ?? 0,
+                similarity: item.siglip_score ?? 0,
                 thumbnailUrl: thumbnailPath ? (thumbnailPath.startsWith("/storage") ? `${API_BASE}${thumbnailPath}` : thumbnailPath) : "/api/placeholder/120/80",
                 videoUrl: videoPath ? (videoPath.startsWith("/storage") ? `${API_BASE}${videoPath}` : videoPath) : undefined,
-                clipRange: (item.clips && item.clips.length > 0) ? {
-                  startIso: item.clips[0].clip_start_time || item.seen_at,
-                  endIso: item.clips[0].clip_end_time || item.seen_at
+                clipRange: firstClip ? {
+                  startIso: firstClip.clip_start_time || item.seen_at,
+                  endIso: firstClip.clip_end_time || item.seen_at
                 } : { startIso: item.seen_at, endIso: item.seen_at },
-                duration: item.clips?.[0]?.duration_sec
+                duration: firstClip?.duration_sec
               };
             });
             set({ pastCandidates: mapped });

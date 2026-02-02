@@ -14,33 +14,7 @@ export default function HomePage() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const router = useRouter();
 
-  useEffect(() => {
-    if (!isSearching) return;
-
-    const interval = setInterval(() => {
-      const store = useSearchStore.getState();
-      const newCandidate = {
-        id: `rt-${Date.now()}`,
-        cameraId: "cam-001",
-        cameraName: "중앙광장 A",
-        timestampIso: new Date().toISOString(),
-        similarity: 0.75 + Math.random() * 0.2,
-        thumbnailUrl: "/api/placeholder/120/80",
-        clipRange: {
-          startIso: new Date().toISOString(),
-          endIso: new Date().toISOString(),
-        },
-      };
-      store.addRealtimeCandidate(newCandidate);
-      setNotification(
-        `새 후보 발견: ${newCandidate.cameraName} (유사도: ${(newCandidate.similarity * 100).toFixed(0)}%)`
-      );
-
-      setTimeout(() => setNotification(null), 3000);
-    }, 8000);
-
-    return () => clearInterval(interval);
-  }, [isSearching]);
+  // 더미 데이터 생성 로컬 인터벌 제거 (실제 서비스는 WebSocket 또는 API를 통해 realtimeCandidates를 수신함)
 
   return (
     <main className="flex h-screen w-full overflow-hidden bg-[#020617]">

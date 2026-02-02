@@ -73,27 +73,31 @@ export function CandidatePopup({
       try {
         const response: any = await searchApi.getSimilarCandidates(rootCandidate.dbId);
         if (Array.isArray(response)) {
-          const API_BASE = process.env.NEXT_PUBLIC_API_BASE || 'http://localhost:8000';
+          const API_BASE = process.env.NEXT_PUBLIC_API_BASE || '';
 
           const mapped: Candidate[] = response.map((item: any) => {
-            const thumbnailPath = (item.images && item.images.length > 0) ? item.images[0].image_path : null;
-            const videoPath = (item.clips && item.clips.length > 0) ? item.clips[0].clip_path : null;
+            const firstImage = item.images?.[0];
+            const firstClip = item.clips?.[0];
+
+            const thumbnailPath = firstImage?.web_image_path;
+            const videoPath = firstClip?.web_clip_path;
+
             const displayCameraName = item.cctv?.name || item.cctv_id || "알 수 없는 카메라";
 
             return {
-              id: item.candidate_uuid || `past-${item.id}`,
+              id: item.event_uid,
               dbId: item.id,
               cameraId: item.cctv_id,
               cameraName: displayCameraName,
               timestampIso: item.seen_at,
-              similarity: item.top_score ?? 0,
+              similarity: item.siglip_score ?? 0,
               thumbnailUrl: thumbnailPath ? (thumbnailPath.startsWith("/storage") ? `${API_BASE}${thumbnailPath}` : thumbnailPath) : "/api/placeholder/120/80",
               videoUrl: videoPath ? (videoPath.startsWith("/storage") ? `${API_BASE}${videoPath}` : videoPath) : undefined,
-              clipRange: (item.clips && item.clips.length > 0) ? {
-                startIso: item.clips[0].clip_start_time || item.seen_at,
-                endIso: item.clips[0].clip_end_time || item.seen_at
+              clipRange: firstClip ? {
+                startIso: firstClip.clip_start_time || item.seen_at,
+                endIso: firstClip.clip_end_time || item.seen_at
               } : { startIso: item.seen_at, endIso: item.seen_at },
-              duration: item.clips?.[0]?.duration_sec
+              duration: firstClip?.duration_sec
             };
           });
           setSimilarList(mapped);

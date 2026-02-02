@@ -2,12 +2,12 @@ from pydantic import BaseModel, model_validator, Field, ConfigDict
 from typing import Optional, List, Dict, Any
 from datetime import datetime
 
-# --- CCTV Schemas ---
+# --- CCTV 관련 스키마 ---
 class CCTVBase(BaseModel):
+    """CCTV 기본 정보를 담는 베이스 스키마"""
     cctv_id: str
     name: Optional[str] = Field(default=None, alias="label")
     location_name: Optional[str] = Field(default=None, alias="location")
-    stream_url: Optional[str] = Field(default=None, alias="rtsp_url")
     is_active: bool = True
     x_pos: float = 0.0
     y_pos: float = 0.0
@@ -15,12 +15,13 @@ class CCTVBase(BaseModel):
     model_config = ConfigDict(populate_by_name=True, from_attributes=True)
 
 class CCTVCreate(CCTVBase):
+    """CCTV 등록 요청 시 사용하는 스키마"""
     pass
 
 class CCTVUpdate(BaseModel):
+    """CCTV 정보 수정 요청 시 사용하는 스키마"""
     name: Optional[str] = Field(default=None, alias="label")
     location_name: Optional[str] = Field(default=None, alias="location")
-    stream_url: Optional[str] = Field(default=None, alias="rtsp_url")
     is_active: Optional[bool] = None
     x_pos: Optional[float] = None
     y_pos: Optional[float] = None
@@ -28,11 +29,11 @@ class CCTVUpdate(BaseModel):
     model_config = ConfigDict(populate_by_name=True, from_attributes=True)
 
 class CCTVRead(BaseModel):
+    """CCTV 정보 조회 시 사용하는 응답 스키마"""
     id: int
     cctv_id: str
     name: Optional[str] = None
     location_name: Optional[str] = None
-    stream_url: Optional[str] = None
     is_active: bool
     status: str = "online" 
     x_pos: float
@@ -41,10 +42,10 @@ class CCTVRead(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def from_model(cls, data):
+        """DB 모델의 필드명을 API 스펙에 맞게 변환하는 벨리데이터"""
         if hasattr(data, "label") or (isinstance(data, dict) and "label" in data):
             label = getattr(data, "label", None) if hasattr(data, "label") else data.get("label")
             location = getattr(data, "location", None) if hasattr(data, "location") else data.get("location")
-            rtsp_url = getattr(data, "rtsp_url", None) if hasattr(data, "rtsp_url") else data.get("rtsp_url")
             is_active = getattr(data, "is_active", True) if hasattr(data, "is_active") else data.get("is_active", True)
             x_pos = getattr(data, "x_pos", 0.0) if hasattr(data, "x_pos") else data.get("x_pos", 0.0)
             y_pos = getattr(data, "y_pos", 0.0) if hasattr(data, "y_pos") else data.get("y_pos", 0.0)
@@ -54,7 +55,6 @@ class CCTVRead(BaseModel):
                 "cctv_id": getattr(data, "cctv_id", None) if hasattr(data, "cctv_id") else data.get("cctv_id"),
                 "name": label,
                 "location_name": location,
-                "stream_url": rtsp_url,
                 "is_active": is_active,
                 "status": "online" if is_active else "offline",
                 "x_pos": float(x_pos) if x_pos is not None else 0.0,
@@ -64,8 +64,9 @@ class CCTVRead(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
-# --- Audit Log Schemas ---
+# --- 감사 로그 관련 스키마 ---
 class AuditLogRead(BaseModel):
+    """시스템 활동 로그 조회 시 사용하는 응답 스키마"""
     id: int
     user_id: Optional[int]
     user_name: Optional[str]
@@ -76,115 +77,125 @@ class AuditLogRead(BaseModel):
     created_at: datetime
     model_config = ConfigDict(from_attributes=True)
 
-# --- Search Session Schemas ---
+# --- 탐색 세션 관련 스키마 ---
 class SearchCreate(BaseModel):
+    """새로운 탐색 세션 생성 시 사용하는 요청 스키마"""
     raw_text: Optional[str] = None
-    prompt: Optional[str] = None
     start_time: Optional[str] = None
     end_time: Optional[str] = None
     cctv_ids: Optional[List[str]] = None
-    cctvs: Optional[List[str]] = None
 
 class SearchTimeRange(BaseModel):
-    start_time: str
-    end_time: str
+    """탐색 시간 범위를 정의하는 스키마"""
+    search_start_time: str
+    search_end_time: str
 
 class SearchStartParams(BaseModel):
+    """탐색 시작에 필요한 상세 파라미터"""
     raw_text: str
     time_range: SearchTimeRange
     cctv_ids: List[str]
 
 class SearchStartRequest(BaseModel):
+    """AI 엔진에 탐색 시작을 요청하는 최상위 스키마"""
     search_id: str
     search_params: SearchStartParams
 
 class SearchSessionRead(BaseModel):
+    """탐색 세션 정보 조회 시 사용하는 응답 스키마"""
     id: int
     search_id: str
     user_id: Optional[int]
-    prompt: Optional[str]
+    raw_text: Optional[str]
     cctvs: Optional[List[str]]
     search_start_time: Optional[datetime]
     search_end_time: Optional[datetime]
-    status: str
+    # [피드백 반영] status 필드 삭제
     created_at: datetime
     filters: Optional[dict] = None
     model_config = ConfigDict(from_attributes=True)
 
-# --- Candidate Schemas ---
+# --- 후보군(객체 발견) 관련 스키마 ---
 class CandidateImageRead(BaseModel):
+    """발견된 후보 객체의 이미지 정보 조회 스키마"""
     id: int
     candidate_id: Optional[int] = None
     realtime_candidate_id: Optional[int] = None
-    person_uid: Optional[str] = None
-    image_path: str
-    similarity_score: Optional[float] = None
+    web_image_path: str
     created_at: datetime
     model_config = ConfigDict(from_attributes=True)
 
 class CandidateClipRead(BaseModel):
+    """발견된 후보 객체의 영상 클립 정보 조회 스키마"""
     id: int
-    clip_path: str
+    web_clip_path: str
     clip_start_time: Optional[datetime]
     clip_end_time: Optional[datetime]
     duration_sec: Optional[float]
     thumbnail_image_id: Optional[int]
     created_at: datetime
-
     model_config = ConfigDict(from_attributes=True)
 
 class CandidateRead(BaseModel):
+    """발견된 후보(객체) 전체 정보를 조회하는 응답 스키마"""
     id: int
-    candidate_uuid: str
+    event_uid: str
     search_session_id: Optional[int]
-    cctv_id: Optional[str]
-    seen_at: Optional[datetime]
-    top_score: Optional[float]
+    cctv_db_id: Optional[int] # 내부 DB ID
+    siglip_score: Optional[float]
     created_at: datetime
     images: List[CandidateImageRead] = []
     clips: List[CandidateClipRead] = []
     cctv: Optional[CCTVRead] = None
+    
+    # 프론트엔드 호환용 가상 필드
+    cctv_id: Optional[str] = None
+    seen_at: Optional[datetime] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def inject_compatibility_fields(cls, data):
+        """기존 필드를 사용하는 프론트엔드를 위해 필드값을 매핑해주는 벨리데이터"""
+        if isinstance(data, dict):
+             # seen_at 매핑
+             data["seen_at"] = data.get("created_at")
+             # cctv_id 매핑 (관계가 로드된 경우)
+             if data.get("cctv"):
+                 data["cctv_id"] = data["cctv"].get("cctv_id")
+        else:
+             setattr(data, "seen_at", getattr(data, "created_at", None))
+             cctv = getattr(data, "cctv", None)
+             if cctv:
+                 setattr(data, "cctv_id", getattr(cctv, "cctv_id", None))
+        return data
 
     model_config = ConfigDict(from_attributes=True)
 
-# --- Realtime Candidate Schemas ---
+# --- 실시간 후보군 스키마 ---
 class RealtimeCandidateRead(BaseModel):
+    """실시간으로 발견된 후보 정보 조회 응답 스키마"""
     id: int
-    instance_id: str
-    search_session_id: Optional[int]
-    cctv_id: Optional[str]
-    seen_at: Optional[datetime]
-    top_score: Optional[float]
-    created_at: datetime
-
-    model_config = ConfigDict(from_attributes=True)
-
-# --- AI Callback Schemas ---
-class AICallbackRequest(BaseModel):
-    priority: int
-    timestamp: datetime
-    search_id: str
-    cctv_id: str
-    person_uid: Optional[str] = None
     event_uid: str
-    top_score: float
-
-# --- User Schemas ---
-class UserBase(BaseModel):
-    username: str
-    roles: List[str]
-    is_active: bool = True
-
+    search_session_id: Optional[int]
+    cctv_db_id: Optional[int]
+    created_at: datetime
     model_config = ConfigDict(from_attributes=True)
 
-class UserCreate(UserBase):
-    password: Optional[str] = None
+# --- AI 콜백 요청 스키마 ---
+class AICallbackRequest(BaseModel):
+    """AI 엔진이 분석 결과를 백엔드에 전송할 때 사용하는 요청 스키마"""
+    priority: int           # 1: 실시간, 2: 과거
+    search_id: str
+    cctv_id: str            # AI 엔진은 비즈니스 ID(문자열)를 보냄
+    event_uid: str
+    siglip_score: float
+    duration_sec: Optional[float] = None
+    clip_start_time: Optional[datetime] = None
+    clip_end_time: Optional[datetime] = None
 
-class UserUpdate(BaseModel):
-    roles: Optional[List[str]] = None
-    is_active: Optional[bool] = None
-
+# --- 사용자 및 토큰 관련 스키마 ---
 class UserRead(BaseModel):
+    """사용자 정보 조회 시 사용하는 응답 스키마"""
     id: int
     username: str
     roles: List[str]
@@ -195,61 +206,50 @@ class UserRead(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def transform_user(cls, data):
-        # Allow passing through if it's already a valid dict with roles as a list
+        """DB 모델의 roles(스트링)을 리스트로 변환하고 상태값을 설정하는 벨리데이터"""
         if isinstance(data, dict) and isinstance(data.get("roles"), list):
             return data
-
-        # Extract values from either an object or a dict
         is_active = getattr(data, "is_active", True) if hasattr(data, "is_active") else data.get("is_active", True)
         roles_raw = getattr(data, "roles", "") if hasattr(data, "roles") else data.get("roles", "")
-        
-        # Handle cases where roles might be None
-        if roles_raw is None:
-            roles_raw = ""
-
-        # Convert roles string to list if necessary
+        if roles_raw is None: roles_raw = ""
         if isinstance(roles_raw, str):
             roles_list = [r.strip() for r in roles_raw.split(",") if r.strip()]
         else:
             roles_list = roles_raw if isinstance(roles_raw, list) else []
-
-        # Build the final dict
-        data_dict = {
-            "id": getattr(data, "id") if hasattr(data, "id") else data.get("id"),
-            "username": getattr(data, "username") if hasattr(data, "username") else data.get("username"),
+        return {
+            "id": getattr(data, "id", None) if hasattr(data, "id") else data.get("id"),
+            "username": getattr(data, "username", "") if hasattr(data, "username") else data.get("username", ""),
             "roles": roles_list,
             "status": "active" if is_active else "inactive",
             "is_active": is_active,
-            "created_at": getattr(data, "created_at") if hasattr(data, "created_at") else data.get("created_at")
+            "created_at": getattr(data, "created_at", None) if hasattr(data, "created_at") else data.get("created_at")
         }
-        return data_dict
-
     model_config = ConfigDict(from_attributes=True)
 
-# For Admin Dashboard
-class AdminUserRead(UserRead):
-    pass
+class UserCreate(BaseModel):
+    """사용자 계정 생성 시 사용하는 요청 스키마"""
+    username: str
+    password: str
+    roles: List[str] = ["operator"]
 
-class AdminUserCreate(UserCreate):
-    pass
-
-class AdminUserUpdate(BaseModel):
-    roles: Optional[List[str]] = None
-    status: Optional[str] = None # "active" | "inactive"
-
-# --- Token Schemas ---
 class Token(BaseModel):
+    """JWT 토큰 응답 스키마"""
     access_token: str
     token_type: str
     user: UserRead
 
-class PasswordResetResponse(BaseModel):
-    new_password: str
-
 class LoginRequest(BaseModel):
+    """로그인 요청 스키마"""
     username: str
     password: str
 
-class UserReadList(BaseModel):
-    items: List[UserRead]
-    total: int
+class AdminUserRead(UserRead): pass
+class AdminUserCreate(BaseModel):
+    """관리자용 사용자 생성 스키마"""
+    username: str
+    password: Optional[str] = None
+    roles: List[str]
+class AdminUserUpdate(BaseModel):
+    """관리자용 사용자 정보 수정 스키마"""
+    roles: Optional[List[str]] = None
+    status: Optional[str] = None
