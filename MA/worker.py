@@ -22,6 +22,9 @@ rd_bin = redis.Redis(
     db=settings.REDIS_DB, decode_responses=False
 )
 
+def now_ms() -> int:
+    return int(time.time() * 1000)
+
 def crop_image_from_bytes(image_bytes: bytes, bbox_list):
     """JPEG bytes + bbox[x1,y1,x2,y2] -> cropped(np.ndarray BGR)"""
     try:
@@ -99,8 +102,35 @@ def _extend_match_ttl(event_key: str, thumb_key: str, clip_key: str) -> None:
         p.execute()
 
 
-def send_to_backend(metadata, event_uid, siglip_score, img_binary, clip_binary=None, ingest_ts_ms=None):
-    """백엔드 전송은 원본 full image(img_binary)를 보냄"""
+def _record_backend_attempt(event_key: str, ok: bool, err: str | None = None):
+    """백엔드 전송 시도/결과를 event hash에 남김(운영 디버깅용)."""
+    try:
+        ts = now_ms()
+        if ok:
+            rd.hset(event_key, mapping={
+                "backend_last_ok_ms": str(ts),
+                "backend_last_error": "",
+            })
+        else:
+            try:
+                rd.hincrby(event_key, "backend_attempts", 1)
+            except Exception:
+                rd.hset(event_key, mapping={"backend_attempts": "1"})
+            rd.hset(event_key, mapping={
+                "backend_last_try_ms": str(ts),
+                "backend_last_error": (err or "")[:500],
+            })
+    except Exception as e:
+        print(f"   ⚠️ [BACKEND] record attempt failed: {e}")
+
+
+def send_to_backend(metadata, event_uid, siglip_score, img_binary, clip_binary=None, ingest_ts_ms=None) -> bool:
+    """
+      - 백엔드 전송 실패 시 ACK 정책을 분리
+        * BACKEND_RETRY_VIA_PENDING=True  -> False 반환(ACK 금지 → pending으로 남겨 재시도)
+        * BACKEND_RETRY_VIA_PENDING=False -> True 반환(ACK → 유실 허용)
+      - event:{uid} hash에 전송 시도/실패 로그 기록
+    """
     # 메타데이터 구성
     payload = {
         "event_uid": event_uid,
@@ -120,17 +150,30 @@ def send_to_backend(metadata, event_uid, siglip_score, img_binary, clip_binary=N
     if clip_binary:
         files["web_clip_path"] = (f"clip.mp4", clip_binary, "video/mp4")
 
+    event_key = f"event:{event_uid}"
+
     try:
         resp = requests.post(
             settings.BACKEND_URL,
             data={"payload": json.dumps(payload)},
             files=files, 
-            timeout=5
+            timeout=float(settings.BACKEND_TIMEOUT_SEC),
             )
-        print(f"   ✅ Backend response: {resp.status_code}")
-        
+        if 200 <= resp.status_code < 300:
+            print(f"   ✅ Backend response: {resp.status_code}")
+            _record_backend_attempt(event_key, ok=True)
+            return True
+
+        msg = f"HTTP {resp.status_code}"
+        print(f"   ⚠️ Backend non-2xx: {msg}")
+        _record_backend_attempt(event_key, ok=False, err=msg)
+        return (not settings.BACKEND_RETRY_VIA_PENDING)
+    
     except Exception as e:
         print(f"   ⚠️ Backend send failed: {e}")
+        _record_backend_attempt(event_key, ok=False, err=str(e))
+        return (not settings.BACKEND_RETRY_VIA_PENDING)
+
 
 def _create_group_if_needed(stream: str, group: str):
     """스트림 컨슈머 그룹을 없으면 생성. (MKSTREAM=True)"""
@@ -265,8 +308,8 @@ def _process_one_event(siglip, reid, stream_name: str, msg_id: str, msg_data: di
             "duration_sec": meta.get("duration_sec", ""),
             "priority": priority_code,
         }
-        send_to_backend(metadata, event_uid, siglip_score, img_binary, clip_binary, ingest_ts_ms)
-        return True
+        # 전송 성공 여부에 따라 ack 여부 결정
+        return send_to_backend(metadata, event_uid, siglip_score, img_binary, clip_binary, ingest_ts_ms)
 
     except Exception as e:
         print(f"   ⚠️ process error: {e}")
@@ -288,6 +331,7 @@ def start_worker():
 
     print(f"🚀 AI Worker Started (XREADGROUP) group={g}, consumer={c}")
     print(f"   streams: {s_rt} (priority 1), {s_past} (priority 2)")
+    print(f"   backend retry via pending: {settings.BACKEND_RETRY_VIA_PENDING}")
 
     # 워커(Worker)가 실시간으로 새로운 메시지를 읽는 도중에, 
     # "혹시 처리가 멈춘 채 방치된 메시지(Pending)가 있는지" 주기적으로 체크하기 위해 사용

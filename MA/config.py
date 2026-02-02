@@ -12,18 +12,14 @@ class Settings:
     REDIS_HOST = os.getenv("REDIS_HOST", "localhost")
     REDIS_PORT = int(os.getenv("REDIS_PORT", 6379))
     REDIS_DB = int(os.getenv("REDIS_DB", 0))
-    
-    # ✅ main.py에서 redis.from_url()로 쓰기 위해 URL도 제공
     REDIS_URL = os.getenv("REDIS_URL") or f"redis://{REDIS_HOST}:{REDIS_PORT}/{REDIS_DB}"
 
     # ----------------------------
     # 모델 설정
     # ----------------------------
     SIGLIP_MODEL_PATH = os.getenv("SIGLIP_PATH", "../../models/siglip2-base")
-    REID_WEIGHTS_PATH = os.getenv("REID_PATH", "../../models/osnet_reid")
-
-    # SigLIP 임계값(운영 튜닝 값)
-    SIGLIP_THRESHOLD = float(os.getenv("SIGLIP_THRESHOLD", "0.3"))
+    REID_WEIGHTS_PATH = os.getenv("REID_PATH", "../../models/osnet_reid")  
+    SIGLIP_THRESHOLD = float(os.getenv("SIGLIP_THRESHOLD", "0.3")) # SigLIP 임계값(운영 튜닝 값)
 
     # ----------------------------
     # 통신 설정
@@ -32,6 +28,13 @@ class Settings:
         "BACKEND_URL",
         "http://backend-server:8000/api/v1/search/callback"
     )
+    BACKEND_TIMEOUT_SEC = float(os.getenv("BACKEND_TIMEOUT_SEC", "5"))
+
+    # 백엔드 전송 실패 시 ACK 정책
+    # - True: 실패하면 ACK하지 않고 pending으로 남김(Consumer Group 기반 재시도)
+    # - False: 실패해도 ACK(유실 허용, 적체 방지)
+    BACKEND_RETRY_VIA_PENDING = os.getenv("BACKEND_RETRY_VIA_PENDING", "true").lower() in ("1", "true", "yes")
+
     EDGE_PORT = int(os.getenv("EDGE_PORT", 8001)) # 엣지 AI 포트 가정
 
     # ----------------------------
