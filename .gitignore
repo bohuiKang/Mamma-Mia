@@ -18,7 +18,8 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
+# lib/
+!app/frontend/lib/
 lib64/
 parts/
 sdist/
