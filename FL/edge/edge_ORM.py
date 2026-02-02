@@ -31,8 +31,8 @@ class Segment(db.Model):
     source_path = db.Column(db.String(255), nullable=False, unique=True) # UNIQUE 추가
 
     # 시간 정보 (ms/iso)
-    segement_start_ts_ms = db.Column(db.BigInteger, nullable=False) # INTEGER NOT NULL
-    segement_end_ts_ms = db.Column(db.BigInteger)
+    segment_start_ts_ms = db.Column(db.BigInteger, nullable=False) # INTEGER NOT NULL
+    segment_end_ts_ms = db.Column(db.BigInteger)
     start_iso = db.Column(db.String(30), nullable=False)   # TEXT NOT NULL
     end_iso = db.Column(db.String(30))
 
@@ -60,8 +60,8 @@ class Segment(db.Model):
 
     # 인덱스 설정 (주신 스키마의 인덱스 로직 그대로 반영)
     __table_args__ = (
-        Index('idx_segments_cam_time', 'cctv_id', 'segement_start_ts_ms', 'segement_end_ts_ms'),
-        Index('idx_segments_time', 'segement_start_ts_ms', 'segement_end_ts_ms'),
+        Index('idx_segments_cam_time', 'cctv_id', 'segment_start_ts_ms', 'segment_end_ts_ms'),
+        Index('idx_segments_time', 'segment_start_ts_ms', 'segment_end_ts_ms'),
         Index('idx_segments_deleted', 'deleted_at_ms'),
     )
 
