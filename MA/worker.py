@@ -232,10 +232,10 @@ def _process_one_event(siglip, reid, stream_name: str, msg_id: str, msg_data: di
             _delete_event_keys(event_key, thumb_key, clip_key)
             return True
 
-        # 4) thumb/clip 바이너리 조회 (GET)
+        # 4) thumb 바이너리 조회 (GET)
         # encode()는 redis-py에서 bytes 키를 쓰기 위해 key 문자열을 bytes로 변환하는 것.
+        # clip은 SigLIP 통과 후에만 필요하므로, 먼저 thumb만 GET
         img_binary = rd_bin.get(thumb_key.encode())
-        clip_binary = rd_bin.get(clip_key.encode())
 
         if not img_binary:
             print(f"   ⚠️ thumb missing => delete all keys: {thumb_key}")
@@ -308,6 +308,9 @@ def _process_one_event(siglip, reid, stream_name: str, msg_id: str, msg_data: di
             "duration_sec": meta.get("duration_sec", ""),
             "priority": priority_code,
         }
+        # 이제 통과했으므로, 백엔드 전송용 clip을 그때 GET
+        clip_binary = rd_bin.get(clip_key.encode())
+        
         # 전송 성공 여부에 따라 ack 여부 결정
         return send_to_backend(metadata, event_uid, siglip_score, img_binary, clip_binary, ingest_ts_ms)
 
