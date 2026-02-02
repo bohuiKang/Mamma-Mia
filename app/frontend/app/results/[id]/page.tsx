@@ -72,43 +72,7 @@ export default function ResultsPage({ params }: PageProps) {
 
     const SIMILARITY_THRESHOLD = 0.6;
 
-    // Simulate receiving realtime candidates
-    useEffect(() => {
-        if (!isSearching || currentSearchId !== id) return;
-
-        const interval = setInterval(() => {
-            const store = useSearchStore.getState();
-            const availableCams = store.cameras.filter(c =>
-                store.selectedCctvIds.includes(c.id) && c.status === "online"
-            );
-
-            const camerasToUse = availableCams.length > 0
-                ? availableCams
-                : (store.cameras.length > 0 ? store.cameras.filter(c => c.status === "online") : DEMO_CAMERAS);
-
-            if (camerasToUse.length === 0) return;
-
-            const randomIndex = Math.floor(Math.random() * camerasToUse.length);
-            const cam = camerasToUse[randomIndex];
-
-            const newCandidate: Candidate = {
-                id: `rt-${Date.now()}`,
-                cameraId: cam.id,
-                cameraName: cam.name,
-                timestampIso: new Date().toISOString(),
-                similarity: 0.65 + Math.random() * 0.3,
-                thumbnailUrl: "/logo_img.png",
-                clipRange: {
-                    startIso: new Date().toISOString(),
-                    endIso: new Date(Date.now() + 5000).toISOString(),
-                },
-                duration: 5.0
-            };
-            store.addRealtimeCandidate(newCandidate);
-        }, 5000);
-
-        return () => clearInterval(interval);
-    }, [isSearching, id, currentSearchId]);
+    // 실시간 후보 수신 로직 시뮬레이션 코드 제거 (실제 서비스는 WebSocket 또는 API를 통해 수신함)
 
     // Sort candidates
     const sortCandidates = (candidates: Candidate[]) => {
