@@ -158,7 +158,7 @@ export function SearchSidebar({ isCollapsed = false, onToggleCollapse }: SearchS
         </Button>
       </div>
 
-      <ScrollArea className="flex-1 min-h-0">
+      <ScrollArea className="flex-1 min-h-0 custom-scrollbar">
         <div className="p-8 space-y-8">
           <div className="space-y-4">
             <div className="flex items-center justify-between">
@@ -278,16 +278,12 @@ export function SearchSidebar({ isCollapsed = false, onToggleCollapse }: SearchS
               </div>
             )}
 
-
-
-
             {/* Selected CCTVs List */}
             <div className="space-y-4">
               <div className="flex items-center justify-between px-1">
                 <div className="flex items-center gap-2 text-[10px] font-black text-slate-500 uppercase tracking-[0.2em]">
                   <Camera className="w-3 h-3" />
                   선택된 CCTV <span className="text-orange-500 ml-1">
-                    {/* UI에 표시할 때도 온라인 상태인 카메라만 카운팅 */}
                     ({selectedCctvIds.filter(id => useSearchStore.getState().cameras.find(c => c.id === id)?.status === "online").length})
                   </span>
                 </div>
@@ -304,7 +300,7 @@ export function SearchSidebar({ isCollapsed = false, onToggleCollapse }: SearchS
                 )}
               </div>
 
-              <ScrollArea className={cn("bg-slate-950/30 rounded-2xl border border-white/5", selectedCctvIds.length > 0 ? "h-32" : "h-12 flex items-center justify-center")}>
+              <ScrollArea className={cn("bg-slate-950/30 rounded-2xl border border-white/5 custom-scrollbar", selectedCctvIds.length > 0 ? "h-32" : "h-12 flex items-center justify-center")}>
                 <div className="p-3 space-y-2">
                   {selectedCctvIds.length === 0 ? (
                     <p className="text-[10px] text-slate-700 font-bold text-center py-1 mt-1">지도를 클릭하거나 구역을 설정하세요</p>
@@ -312,7 +308,6 @@ export function SearchSidebar({ isCollapsed = false, onToggleCollapse }: SearchS
                     <div className="flex flex-wrap gap-2">
                       {selectedCctvIds
                         .filter(id => {
-                          // 목록 렌더링 시 현재 상태가 온라인인 카메라만 노출
                           const state = useSearchStore.getState();
                           const cam = state.cameras.find(c => c.id === id);
                           return cam?.status === "online";
@@ -341,33 +336,6 @@ export function SearchSidebar({ isCollapsed = false, onToggleCollapse }: SearchS
             </div>
           </div>
 
-          <div className="pt-4">
-            <Button
-              className={cn(
-                "w-full h-20 text-xl font-black rounded-3xl transition-all duration-500 transform border shadow-2xl",
-                isSearching
-                  ? "bg-red-500 hover:bg-red-600 text-white border-red-400/20 shadow-red-500/20"
-                  : "bg-orange-500 hover:bg-orange-600 text-white border-orange-400/20 shadow-orange-500/20"
-              )}
-              onClick={isSearching ? handleStopSearch : handleStartSearch}
-            >
-              {isSearching ? (
-                <div className="flex items-center justify-center gap-4">
-                  <span className="flex h-4 w-4 relative">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white/40"></span>
-                    <span className="relative inline-flex rounded-full h-4 w-4 bg-white"></span>
-                  </span>
-                  탐색 작업 중단
-                </div>
-              ) : (
-                <div className="flex items-center justify-center gap-4 uppercase tracking-tighter">
-                  <Search className="w-8 h-8" strokeWidth={3} />
-                  AI 미아 탐색 시작
-                </div>
-              )}
-            </Button>
-          </div>
-
           <Separator className="bg-white/5" />
 
           <div className="space-y-6">
@@ -376,7 +344,7 @@ export function SearchSidebar({ isCollapsed = false, onToggleCollapse }: SearchS
               <Label className="text-xs font-bold uppercase tracking-widest">분석 이력 리스트</Label>
             </div>
 
-            <div className="space-y-3">
+            <div className="space-y-3 pb-4">
               {searchHistory.length === 0 ? (
                 <div className="text-center py-10 bg-white/5 rounded-3xl border border-dashed border-white/10">
                   <p className="text-[11px] font-bold text-slate-600 uppercase tracking-widest">No history found</p>
@@ -424,6 +392,34 @@ export function SearchSidebar({ isCollapsed = false, onToggleCollapse }: SearchS
           </div>
         </div>
       </ScrollArea>
+
+      {/* Fixed bottom button section */}
+      <div className="p-8 border-t border-white/5 bg-slate-900/60 backdrop-blur-xl">
+        <Button
+          className={cn(
+            "w-full h-16 text-xl font-black rounded-2xl transition-all duration-500 transform border shadow-2xl",
+            isSearching
+              ? "bg-red-500 hover:bg-red-600 text-white border-red-400/20 shadow-red-500/20"
+              : "bg-orange-500 hover:bg-orange-600 text-white border-orange-400/20 shadow-orange-500/20"
+          )}
+          onClick={isSearching ? handleStopSearch : handleStartSearch}
+        >
+          {isSearching ? (
+            <div className="flex items-center justify-center gap-4">
+              <span className="flex h-4 w-4 relative">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white/40"></span>
+                <span className="relative inline-flex rounded-full h-4 w-4 bg-white"></span>
+              </span>
+              탐색 작업 중단
+            </div>
+          ) : (
+            <div className="flex items-center justify-center gap-4 uppercase tracking-tighter">
+              <Search className="w-6 h-6" strokeWidth={3} />
+              AI 미아 탐색 시작
+            </div>
+          )}
+        </Button>
+      </div>
     </aside>
   );
 }

@@ -41,6 +41,9 @@ class OfflineVideoInferConfig:
     # NOTE: structure change may relocate this module; update if needed later.
     entry_module: str = "story5_1_clip.src.cli.event_to_clip_meta_only"
 
+    # NEW: realtime det jsonl 주입 (있으면 YOLO 스킵)
+    dets_jsonl: Optional[str] = None
+
 
 def infer_video_offline(cfg: OfflineVideoInferConfig, uri: str) -> dict:
     """
