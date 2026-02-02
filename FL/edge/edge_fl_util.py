@@ -113,16 +113,8 @@ def encode_grads(grads):
     grads_base64 = base64.b64encode(grads_binary).decode('utf-8')
     return grads_base64
 
-if __name__ == "__main__":
-    data_info = check_det_dataset('coco128.yaml')
-    dataset = YOLODataset(
-        img_path=data_info['train'],
-        data=data_info,
-        augment=True,
-        cache=False
-    )
-    model = YOLO("yolov8n.pt")
-    # 2. Gradient 추출
+
+def train_and_send(model, dataset):
     grads = get_grads(model, dataset)
 
     # 3. JSON 데이터 구성
@@ -134,12 +126,7 @@ if __name__ == "__main__":
         "grads": encode_grads(grads)
     }
 
-    # 4. 로컬에 데이터 저장(center 취합 확인용)
-    save_path = "../grad_example_b64.json"
-    with open(save_path, "w", encoding="utf-8") as json_file:
-        json.dump(data, json_file)
-
-    # 5. 메인 서버에 request 시도
+    # 4. 메인 서버에 request 시도
     SERVER_URL = "http://localhost:8000/collect-grads"
     try:
         # json 인자에 data를 넣으면 requests 라이브러리가 자동으로 
@@ -147,11 +134,23 @@ if __name__ == "__main__":
         response = requests.post(SERVER_URL, json=data)
         
         if response.status_code == 200:
-            print("✅ 성공: 그라디언트가 서버 DB에 안전하게 저장되었습니다.")
+            print("성공: 그라디언트가 서버 DB에 안전하게 저장되었습니다.")
             print(f"서버 응답: {response.json()}")
         else:
-            print(f"❌ 실패: 서버 에러 (상태 코드: {response.status_code})")
+            print(f"실패: 서버 에러 (상태 코드: {response.status_code})")
             print(f"상세 내용: {response.text}")
 
     except Exception as e:
-        print(f"❌ 연결 실패: 서버와 통신할 수 없습니다. ({e})")
+        print(f"연결 실패: 서버와 통신할 수 없습니다. ({e})")
+
+if __name__ == "__main__":
+    data_info = check_det_dataset('coco128.yaml')
+    dataset = YOLODataset(
+        img_path=data_info['train'],
+        data=data_info,
+        augment=True,
+        cache=False
+    )
+    model = YOLO("yolov8n.pt")
+    # 2. Gradient 추출 및 전송
+    train_and_send(model, dataset)
