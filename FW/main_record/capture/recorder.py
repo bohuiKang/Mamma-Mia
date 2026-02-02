@@ -37,7 +37,7 @@ class Recorder:
         
         # mode 확정
         self.mode = resolve_mode(cfg)
-        self.target_fps = cfg.raw_fps if self.mode == "raw" else cfg.fps
+        self.target_fps = cfg.raw_fps if self.mode == "raw" else cfg.source_native_fps
 
         self.pipeline_str = build_record_pipeline(cfg, session_dir=self.session_dir, mode=self.mode)
 
@@ -78,27 +78,27 @@ class Recorder:
     # ---------- DB helpers ----------
     # repo의 함수들에 값 넣기 과정임
     def _db_insert_open(self, fragment_id: int, path: str) -> None:
-        start_ts_ms, start_iso = self.seg_start.get(path, (epoch_ms(now_utc()), iso_kst(now_utc())))
+        segment_start_ts_ms, start_iso = self.seg_start.get(path, (epoch_ms(now_utc()), iso_kst(now_utc())))
         notes = json.dumps({"pipeline": self.pipeline_str}, ensure_ascii=False)
 
         self.repo.insert_open(
-            cam_id=self.cfg.cam_id,
+            cctv_id=self.cfg.cctv_id,
             session=self.session_name,
             fragment_id=fragment_id,
             path=path,
-            start_ts_ms=start_ts_ms,
+            segment_start_ts_ms=segment_start_ts_ms,
             start_iso=start_iso,
             mode=self.mode,
             width=self.cfg.width,
             height=self.cfg.height,
-            fps=self.target_fps,
+            source_native_fps=self.target_fps,
             bitrate_kbps=self.cfg.bitrate_kbps,
             notes=notes,
         )
 
     def _db_update_close(self, path: str) -> None:
         end_utc = now_utc()
-        end_ts_ms = epoch_ms(end_utc)
+        segment_end_ts_ms = epoch_ms(end_utc)
         end_iso = iso_kst(end_utc)
 
         size = None
@@ -110,11 +110,11 @@ class Recorder:
                 time.sleep(0.2)
 
         start_ts = self.repo.get_start_ts(path)
-        duration_ms = max(0, end_ts_ms - start_ts) if start_ts is not None else None
+        duration_ms = max(0, segment_end_ts_ms - start_ts) if start_ts is not None else None
 
         self.repo.update_close(
             path,
-            end_ts_ms=end_ts_ms,
+            segment_end_ts_ms=segment_end_ts_ms,
             end_iso=end_iso,
             file_size_bytes=size,
             duration_ms=duration_ms,

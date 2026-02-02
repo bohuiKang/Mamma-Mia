@@ -11,7 +11,7 @@ class Config:
         # 해상도 
     width: int = 1280 # 가로 픽셀수
     height: int = 720 # 세로 픽셀수
-    fps: int = 15 # 초당 프레임 수
+    source_native_fps: int = 15 # 초당 프레임 수
     raw_fps: int = 10 # raw(YUYV) fallback 저장 목표
 
     # Recording

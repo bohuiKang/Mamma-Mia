@@ -4,7 +4,7 @@ import os
 import sys
 import argparse
 
-from config import Config
+from .config import Config
 from capture.recorder import Recorder
 from utils.time import parse_time_any
 from search.service import extract_clip
@@ -15,11 +15,11 @@ def build_parser():
 
     r = sub.add_parser("record", help="Start recording")
     r.add_argument("--device", default=None) #default="/dev/video0")
-    r.add_argument("--cam-id", default=None) # default="cam01")
+    r.add_argument("--cctv_id", default=None) # default="cam01")
     r.add_argument("--root", default=None) # default="/mnt/cctv/cam01")
     r.add_argument("--width", type=int, default=None) # default=1280)
     r.add_argument("--height", type=int, default=None) # default=720)
-    r.add_argument("--fps", type=int, default=None) # default=15)
+    r.add_argument("--source-native-fps", type=int, default=None) # default=15)
     r.add_argument("--segment-seconds", type=int, default=None) # default=10)
     r.add_argument("--retention-days", type=int, default=None) # default=7)
     r.add_argument("--min-free-percent", type=float, default=None) # default=10.0)
@@ -53,7 +53,7 @@ def main():
             root_dir=args.root if args.root is not None else base.root_dir,
             width=args.width if args.width is not None else base.width,
             height=args.height if args.height is not None else base.height,
-            fps=args.fps if args.fps is not None else base.fps,
+            source_native_fps=args.source_native_fps if args.source_native_fps is not None else base.source_native_fps,
             raw_fps=getattr(args, "raw_fps", None) if getattr(args, "raw_fps", None) is not None else base.raw_fps,
             segment_seconds=args.segment_seconds if args.segment_seconds is not None else base.segment_seconds,
             retention_days=args.retention_days if args.retention_days is not None else base.retention_days,

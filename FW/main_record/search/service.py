@@ -52,13 +52,13 @@ def extract_clip(
         parts: List[str] = []
 
         for i, row in enumerate(rows, start=1):
-            seg_path = row.segment_path
+            seg_path = row.source_path
             if not os.path.exists(seg_path):
                 repo.mark_deleted(seg_path, "missing")
                 continue
 
-            seg_start_ms = row.start_ts_ms
-            seg_end_ms = row.end_ts_ms
+            seg_start_ms = row.segment_start_ts_ms
+            seg_end_ms = row.segment_end_ts_ms
             if seg_end_ms is None:
                 dur = ffprobe_duration_sec(seg_path)
                 seg_end_ms = seg_start_ms + int(dur * 1000)

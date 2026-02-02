@@ -13,7 +13,7 @@ log = get_logger("cctv.maintenance")
 def enforce_retention(cfg: Config, repo: SegmentRepo) -> bool:
     """
     TTL(retention_days) 지난 세그먼트를 삭제한다.
-    정책: '닫힌 세그먼트(end_ts_ms NOT NULL)'만 삭제 대상.
+    정책: '닫힌 세그먼트(segment_end_ts_ms NOT NULL)'만 삭제 대상.
     """
 
     # 지금 UTC - 정의한 보관 기간 (이것보다 길면 삭제해야하므로)
