@@ -170,3 +170,12 @@ app/backend/FastAPI/storage/
 MA/temp_ram_disk/
 MA/config.py
 MA/database.py
+# redis secrets
+deploy/.env
+
+# local env / artifacts
+.venv/
+outputs/
+yolov8n*.pt
+__pycache__/
+*.pyc
