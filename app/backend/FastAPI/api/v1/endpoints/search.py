@@ -19,7 +19,7 @@ async def get_search_history(
     current_user: User = Depends(get_current_user)
 ):
     """
-    사용자의 탐색 이력을 조회합니다.
+    **[사용자 전용]** 과거 탐색 이력 리스트를 조회합니다.
     """
     try:
         statement = select(SearchSession).where(SearchSession.user_id == current_user.id).order_by(SearchSession.created_at.desc())
@@ -48,6 +48,9 @@ async def create_search_session(
     db: Session = Depends(get_session),
     current_user: User = Depends(get_current_user)
 ):
+    """
+    **[사용자 전용]** 새로운 탐색 세션을 생성합니다. (준비 단계)
+    """
     prompt = search_in.prompt or search_in.raw_text
     new_session = SearchSession(
         search_id=str(uuid.uuid4()),
@@ -67,6 +70,10 @@ async def start_search(
     db: Session = Depends(get_session),
     current_user: User = Depends(get_current_user)
 ):
+    """
+    **[사용자 전용]** AI 미아 탐색 작업을 실시간으로 시작합니다. 
+    템플릿 파일을 복사하여 탐색 결과를 시뮬레이션합니다.
+    """
     # search_id가 "template"인 경우 방어 (폴더 삭제 방지)
     if "template" in request.search_id.lower():
         raise HTTPException(status_code=400, detail="Invalid search_id")
@@ -183,11 +190,53 @@ async def start_search(
 
     return {"message": "Search started", "search_id": request.search_id}
 
+@router.post("/stop", response_model=dict)
+async def stop_search(
+    request: dict,
+    db: Session = Depends(get_session),
+    current_user: User = Depends(get_current_user)
+):
+    """
+    **[사용자 전용]** 현재 진행 중인 탐색 작업을 중단합니다. 
+    단말기(Edge)에 중단 명령을 전송하고 감사 로그를 남깁니다.
+    """
+    search_id = request.get("search_id")
+    if not search_id:
+        raise HTTPException(status_code=400, detail="search_id가 필요합니다.")
+
+    session = db.exec(select(SearchSession).where(SearchSession.search_id == search_id)).first()
+    if not session:
+        raise HTTPException(status_code=404, detail="세션을 찾을 수 없습니다.")
+
+    # 1. 세션 상태 업데이트
+    session.status = "stopped"
+    db.add(session)
+
+    # 2. 단말기(Edge)로 중단 요청 전송 시뮬레이션
+    print(f"[EDGE] Stop request sent to edge devices for session: {search_id}")
+
+    # 3. 감사 로그 기록
+    audit = AuditLog(
+        user_id=current_user.id,
+        user_name=current_user.username,
+        action_type="SEARCH_STOP",
+        resource="SEARCH",
+        resource_id=search_id,
+        details=f"탐색 중단 요청: {session.prompt}"
+    )
+    db.add(audit)
+    db.commit()
+
+    return {"message": "Search stop request processed", "search_id": search_id}
+
 @router.post("/callback", response_model=dict)
 async def ai_callback(
     data: AICallbackRequest,
     db: Session = Depends(get_session)
 ):
+    """
+    **[AI 엔진 전용]** AI 분석 결과(Candidate)를 시스템에 등록합니다.
+    """
     session = db.exec(select(SearchSession).where(SearchSession.search_id == data.search_id)).first()
     if not session:
         raise HTTPException(status_code=404, detail="세션을 찾을 수 없습니다.")
@@ -231,6 +280,9 @@ async def list_candidates(
     db: Session = Depends(get_session),
     current_user: User = Depends(get_current_user)
 ):
+    """
+    **[사용자 전용]** 특정 탐색 세션에서 발견된 모든 후보군 리스트를 조회합니다.
+    """
     session = db.exec(select(SearchSession).where(SearchSession.search_id == search_id)).first()
     if not session:
         raise HTTPException(status_code=404, detail="세션을 찾을 수 없습니다.")
@@ -251,7 +303,7 @@ async def get_candidate_detail(
     current_user: User = Depends(get_current_user)
 ):
     """
-    후보군 상세 정보를 조회합니다.
+    **[사용자 전용]** 특정 후보군(Candidate)의 상세 정보를 조회합니다.
     """
     from sqlalchemy.orm import selectinload
     statement = select(Candidate).where(Candidate.id == candidate_id).options(
@@ -270,8 +322,8 @@ async def get_similar_candidates(
     current_user: User = Depends(get_current_user)
 ):
     """
-    특정 후보와 유사한 객체들을 조회합니다. (person_uid 기준)
-    만약 person_uid가 없다면 데모용으로 생성하여 할당합니다.
+    **[사용자 전용]** 특정 후보와 유사한 객체들(동일 인물 추정)을 조회합니다. 
+    AI가 분석한 `person_uid`를 기준으로 그룹화된 결과를 반환합니다.
     """
     from sqlalchemy.orm import selectinload, joinedload
     
