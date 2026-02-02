@@ -46,7 +46,7 @@ class InferContext:
             self._clip_sig = None
 
         gc.collect()
-        torch.cuda.clear_cache()
+        torch.cuda.empty_cache()
 
     # ---- YOLO cache ----
     def get_yolo(self, cfg: YoloConfig) -> YoloRunner:
