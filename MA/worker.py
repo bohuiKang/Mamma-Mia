@@ -124,6 +124,17 @@ def _record_backend_attempt(event_key: str, ok: bool, err: str | None = None):
         print(f"   ⚠️ [BACKEND] record attempt failed: {e}")
 
 
+def _record_clip_status(event_key: str, clip_ok: bool, reason: str = ""):
+    """ clip 존재/전송 여부를 event hash에 기록."""
+    try:
+        rd.hset(event_key, mapping={
+            "clip_available": "1" if clip_ok else "0",
+            "clip_note": (reason or "")[:200],
+        })
+    except Exception as e:
+        print(f"   ⚠️ [CLIP] record status failed: {e}")
+
+
 def send_to_backend(metadata, event_uid, siglip_score, img_binary, clip_binary=None, ingest_ts_ms=None) -> bool:
     """
       - 백엔드 전송 실패 시 ACK 정책을 분리
@@ -308,9 +319,17 @@ def _process_one_event(siglip, reid, stream_name: str, msg_id: str, msg_data: di
             "duration_sec": meta.get("duration_sec", ""),
             "priority": priority_code,
         }
-        # 이제 통과했으므로, 백엔드 전송용 clip을 그때 GET
+        # 이제 통과했으므로, 백엔드 전송용 clip을 안전하게 가져오고, 없을 때 정책 분기
         clip_binary = rd_bin.get(clip_key.encode())
-        
+        if not clip_binary:
+            _record_clip_status(event_key, clip_ok=False, reason="clip missing in redis")
+            if settings.CLIP_REQUIRED:
+                print("   ⚠️ clip missing & CLIP_REQUIRED=true => keep pending for retry")
+                return False  # ACK 금지
+            print("   ⚠️ clip missing => send image only (CLIP_REQUIRED=false)")
+        else:
+            _record_clip_status(event_key, clip_ok=True, reason="clip loaded")
+
         # 전송 성공 여부에 따라 ack 여부 결정
         return send_to_backend(metadata, event_uid, siglip_score, img_binary, clip_binary, ingest_ts_ms)
 
@@ -335,6 +354,7 @@ def start_worker():
     print(f"🚀 AI Worker Started (XREADGROUP) group={g}, consumer={c}")
     print(f"   streams: {s_rt} (priority 1), {s_past} (priority 2)")
     print(f"   backend retry via pending: {settings.BACKEND_RETRY_VIA_PENDING}")
+    print(f"   clip required: {settings.CLIP_REQUIRED}")
 
     # 워커(Worker)가 실시간으로 새로운 메시지를 읽는 도중에, 
     # "혹시 처리가 멈춘 채 방치된 메시지(Pending)가 있는지" 주기적으로 체크하기 위해 사용

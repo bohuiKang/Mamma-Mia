@@ -35,6 +35,13 @@ class Settings:
     # - False: 실패해도 ACK(유실 허용, 적체 방지)
     BACKEND_RETRY_VIA_PENDING = os.getenv("BACKEND_RETRY_VIA_PENDING", "true").lower() in ("1", "true", "yes")
 
+    # ----------------------------
+    # clip 파일 누락/실패 정책
+    # ----------------------------
+    # - True : clip이 없으면 pending으로 남겨 재시도(clip이 반드시 필요하다는 정책)
+    # - False: clip이 없으면 이미지(thumb)만 보내고 ACK(clip은 선택)
+    CLIP_REQUIRED = os.getenv("CLIP_REQUIRED", "false").lower() in ("1", "true", "yes")
+
     EDGE_PORT = int(os.getenv("EDGE_PORT", 8001)) # 엣지 AI 포트 가정
 
     # ----------------------------
