@@ -10,7 +10,8 @@ import redis
 # ==========================================
 
 # Windows 개발 환경용 임시 RAM 디스크 경로 (추후 ImDisk 등으로 마운트 된 드라이브로 변경)
-RAM_DISK_DIR = os.path.abspath("./temp_ram_disk")
+# Z드라이브 루트에 바로 저장하거나, 정리를 위해 폴더 하나를 지정합니다.
+RAM_DISK_DIR = os.getenv("RAM_DISK_PATH", "Z:/cctv_events")     
 
 # Redis 설정
 REDIS_HOST = "localhost"
@@ -20,7 +21,7 @@ REDIS_DB = 0
 # 초기 데이터 TTL (초 단위): AI 모델이 가져가기 전까지 유지되는 시간 (예: 1시간)
 INITIAL_TTL = 3600 
 
-app = FastAPI()
+app = FastAPI(title="AI CCTV Analysis System")
 rd = redis.Redis(host=REDIS_HOST, port=REDIS_PORT, db=REDIS_DB, decode_responses=True)
 
 # 저장소 디렉토리가 없으면 생성
