@@ -8,26 +8,28 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-from pathlib import Path
 
 def _find_repo_root(p: Path) -> Path:
+    """
+    Find repository root by walking up until `.git` or `pyproject.toml` is found.
+    Falls back to parent if nothing found (best effort).
+    """
     cur = p
     while True:
         if (cur / ".git").exists() or (cur / "pyproject.toml").exists():
             return cur
         if cur.parent == cur:
-            return p.parents[3] if len(p.parents) >= 4 else p.parent
+            return p.parent
         cur = cur.parent
 
 
 @dataclass(frozen=True)
 class OfflineVideoInferConfig:
-    # NOTE: offline is assumed to use realtime dets jsonl (NO YOLO).
     seconds: float = 10.0
     fps: float = 5.0
     out_dir: str = "outputs/events"
 
-    # meta-only pipeline params
+    # offline meta-only pipeline inputs
     dets_jsonl: str = "outputs/fed_results/realtime_video_results.jsonl"
     camera_id: str = "cam-sample"
     search_id: str = "search-sample"
@@ -37,14 +39,13 @@ class OfflineVideoInferConfig:
     min_hits: int = 5
     max_gap_ms: int = 1200
 
-    # NOTE: smoke(test)가 아니라 src/cli 엔트리포인트를 사용
+    # NOTE: structure-unify 이후 실제 모듈 경로로 갱신 필요할 수 있음
     entry_module: str = "story5_1_clip.src.cli.event_to_clip_meta_only"
 
 
 def infer_video_offline(cfg: OfflineVideoInferConfig, uri: str) -> dict:
     """
-    Run offline meta-only pipeline using dets_jsonl produced by realtime.
-    Returns: {ok, returncode, stdout_tail, stderr_tail, elapsed_sec}
+    Run offline meta-only pipeline (subprocess).
     """
     t0 = time.time()
 
