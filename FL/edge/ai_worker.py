@@ -9,7 +9,7 @@ import torch
 import gc
 import time
 
-from ...hw_ai.federated import infer_video_offline_from_jsonl, infer_video_realtime, OfflineVideoInferConfig, RealtimeVideoInferConfig
+from ...hw_ai.federated import infer_video_offline_from_jsonl, infer_video_realtime, OfflineVideoInferConfig, RealtimeVideoInferConfig, InferContext
 from edge_fl_util import train_and_send
 
 def get_latest_pending_tasks_by_type():
@@ -74,20 +74,74 @@ def save_json_path(yolo_target, path):
         target_record.json_file_path = path
         db.session.commit()
 
+def end_search(add_pending: bool=False):
+    with app.app_context():
+        # 1. 가장 최신 SEARCH 태스크 하나를 찾음
+        latest_task = Task.query.filter(Task.task_type == "SEARCH")\
+                                .order_by(Task.created_at.desc())\
+                                .first()
+
+        if latest_task:
+            if add_pending:
+                Task.query.filter(
+                    Task.task_type == "SEARCH", 
+                    Task.id != latest_task.id
+                ).delete()
+                latest_task.status = 'PENDING'
+            else:
+                if latest_task.status == 'PENDING':
+                    # 가장 최신 것도 PENDING이라면 어차피 지금 다 처리된 상태이므로 전체 삭제
+                    Task.query.filter(Task.task_type == "SEARCH").delete()
+
+                else:
+                    Task.query.filter(
+                        Task.task_type == "SEARCH", 
+                        Task.id != latest_task.id
+                    ).delete()
+        
+        db.session.commit()
+
+
+def fetch_search_targets(start_time, end_time):
+    """
+    지정된 시간 범위 내의 비디오 세그먼트 리스트를 반환합니다.
+    start_time, end_time은 밀리초(ms) 단위 epoch time을 가정합니다.
+    """
+    with app.app_context():
+        # 1. 조건 필터링
+        # - 시작 시간이 범위 내에 있거나
+        # - 삭제되지 않은 데이터여야 함
+        stmt = (
+            Segment.query.filter(
+                Segment.start_ts_ms >= start_time,
+                Segment.start_ts_ms <= end_time,
+                Segment.deleted_at_ms == None
+            )
+            .order_by(Segment.start_ts_ms.asc()) # 시간순 정렬
+        )
+        
+        segments = stmt.all()
+        
+        # 2. 로깅 (디버깅용)
+        print(f"📂 Found {len(segments)} segments between {start_time} and {end_time}")
+        
+        # 3. 객체 리스트 반환 
+        # (주의: 세션이 닫히면 lazy loading이 안 될 수 있으므로 필요한 정보는 미리 로드)
+        return segments
+
+
 if __name__ == "__main__":
-    cfg = RealtimeVideoInferConfig(weights="models/model.pt")
-    current_model_type = 'YOLO'
-    search_id = -1
-    search_target = []
-    while True: # AI 워커는 항시 작동을 가정함
+        cfg = RealtimeVideoInferConfig(weights="models/model.pt")
+        context = InferContext()
+        current_model_type = 'YOLO'
+        search_id = -1
+        search_target = []
+    # while True: # AI 워커는 항시 작동을 가정함
         current_task = get_latest_pending_tasks_by_type()
         if current_task and current_task['task_type'] == 'RELOAD_MODEL': # 리로드 작업: 완료
             # YOLO 모델 리로드
             print("Reloading YOLO Model...")
-            del cfg
-            gc.collect()
-            torch.cuda.empty_cache()
-            
+            context.close()
             cfg = RealtimeVideoInferConfig(weights="models/model.pt")
             current_model_type = 'YOLO'
 
@@ -97,30 +151,27 @@ if __name__ == "__main__":
             new_task_id = current_task['id']
             # 이 과정에서 모델 코어를 VLM으로 사용할 예정이므로 모델 교체
             if current_model_type != 'VLM' or search_id != new_task_id: # 현재 검색 대상은 payload에서 가져올 예정
-                del cfg
-                gc.collect()
-                torch.cuda.empty_cache()
-
-                cfg = OfflineVideoInferConfig() # text는 미리 넣어두기!
+                context.close()
                 
                 if search_id != new_task_id:
+                    start_time = current_task['payload']['start_time']
+                    end_time = current_task['payload']['end_time']
                     search_target = fetch_search_targets(start_time, end_time) # 여기서 가장 최신 데이터가 분석 안되어 있을 경우 YOLO를 한번 돌려주자.
-                    end_task("SEARCH", new_task_id)
+                    end_search(add_pending=True)
+                    search_id = new_task_id
             
             if search_target:
-                infer_video_offline(cfg, search_target[0])
+                infer_video_offline_from_jsonl()
                 search_target.pop(0)
 
             if not search_target:
-                end_task("SEARCH")
+                end_search(add_pending=False)
                 search_id = -1
 
         elif current_task and current_task['task_type'] == 'TRAIN': # 훈련 컨트롤 작업: 데이터셋 뽑는 과정이 필요하여 구현중입니다.
             # 훈련용으로 사용할 모델을 불러오기
             if current_model_type != 'YOLO':
-                del cfg
-                gc.collect()
-                torch.cuda.empty_cache()
+                context.close()
                 cfg = RealtimeVideoInferConfig(weights="models/model.pt")
                 current_model_type = 'YOLO'
             # 훈련 데이터 생성
@@ -142,14 +193,12 @@ if __name__ == "__main__":
 
         else: # 일반 YOLO
             if current_model_type != 'YOLO': 
-                del cfg
-                gc.collect()
-                torch.cuda.empty_cache()
+                context.close()
                 cfg = RealtimeVideoInferConfig(weights="models/model.pt")
                 current_model_type = 'YOLO'
             yolo_target = fetch_unsearched_video()
             if yolo_target:
-                data = infer_video_realtime(cfg, yolo_target.segment_path)
+                data = infer_video_realtime(cfg, yolo_target.segment_path, ctx=context)
                 save_json_path(yolo_target, data['out_path'])
             else:
                 time.sleep(10)
