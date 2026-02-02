@@ -173,11 +173,6 @@ export default function ResultsPage({ params }: PageProps) {
             return isoString;
         }
     };
-
-    const handleBack = () => {
-        router.push("/");
-    };
-
     const handleStopSearch = () => {
         stopSearch();
         router.push("/");
@@ -188,14 +183,6 @@ export default function ResultsPage({ params }: PageProps) {
             {/* Header */}
             <header className="flex items-center justify-between px-6 py-4 border-b border-border bg-card">
                 <div className="flex items-center gap-4">
-                    <Button
-                        variant="ghost"
-                        size="icon"
-                        onClick={handleBack}
-                        aria-label="뒤로 가기"
-                    >
-                        <ArrowLeft className="w-5 h-5" />
-                    </Button>
                     <div>
                         <h1 className="text-lg font-semibold">탐색 결과 {id && <span className="text-xs text-muted-foreground ml-2 font-mono">#{id.slice(0, 8)}</span>}</h1>
                         <p className="text-sm text-muted-foreground line-clamp-1 max-w-md">
@@ -237,7 +224,7 @@ export default function ResultsPage({ params }: PageProps) {
                             탐색 종료
                         </Button>
                     ) : (
-                        <Button variant="secondary" onClick={handleBack}>
+                        <Button variant="secondary" onClick={() => router.push("/")}>
                             새 탐색
                         </Button>
                     )}
@@ -245,9 +232,9 @@ export default function ResultsPage({ params }: PageProps) {
             </header>
 
             {/* Content - Left/Right layout */}
-            <div className="flex flex-1 overflow-hidden">
+            < div className="flex flex-1 overflow-hidden" >
                 {/* Left: Realtime candidates */}
-                <div className="w-1/2 border-r border-border flex flex-col">
+                < div className="w-1/2 border-r border-border flex flex-col" >
                     <div className="px-4 py-3 border-b border-border bg-card/50 flex items-center justify-between">
                         <div className="flex items-center gap-2">
                             <Video className="w-4 h-4 text-primary" />
@@ -285,10 +272,10 @@ export default function ResultsPage({ params }: PageProps) {
                             )}
                         </div>
                     </ScrollArea>
-                </div>
+                </div >
 
                 {/* Right: Past candidates */}
-                <div className="w-1/2 flex flex-col">
+                < div className="w-1/2 flex flex-col" >
                     <div className="px-4 py-3 border-b border-border bg-card/50 flex items-center justify-between">
                         <div className="flex items-center gap-2">
                             <Clock className="w-4 h-4 text-primary" />
@@ -372,18 +359,20 @@ export default function ResultsPage({ params }: PageProps) {
                             )}
                         </div>
                     </ScrollArea>
-                </div>
-            </div>
+                </div >
+            </div >
 
             {/* Fallback modal */}
-            {selectedCandidate && (
-                <CandidatePopup
-                    candidate={selectedCandidate}
-                    type={popupType}
-                    onClose={() => setSelectedCandidate(null)}
-                />
-            )}
-        </main>
+            {
+                selectedCandidate && (
+                    <CandidatePopup
+                        candidate={selectedCandidate}
+                        type={popupType}
+                        onClose={() => setSelectedCandidate(null)}
+                    />
+                )
+            }
+        </main >
     );
 }
 

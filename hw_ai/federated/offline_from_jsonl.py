@@ -32,8 +32,9 @@ def infer_video_offline_from_jsonl(
 
     NOTE:
     - ctx(InferContext) is currently unused in jsonl-based offline flow
-      because detections are reused from input jsonl (YOLO not invoked).
+    because detections are reused from input jsonl (YOLO not invoked).
     - Reserved for future extensions (e.g., CLIP/Qwen or unified runtime handling).
+    - ctx is reserved for future (CLIP/Qwen policy), kept to match story6 surface.
     """
     _ = ctx  # reserved
 

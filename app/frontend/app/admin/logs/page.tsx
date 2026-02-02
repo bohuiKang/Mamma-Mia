@@ -7,6 +7,7 @@ import { Search, Filter, Download, Clock, Loader2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import api from "@/lib/api";
+import { cn } from "@/lib/utils";
 
 /**
  * 감사 로그(Audit Log) 인터페이스 정의
@@ -26,6 +27,11 @@ export default function AuditLogsPage() {
     const [logs, setLogs] = useState<AuditLog[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
+
+    const formatDetail = (detail: string | null) => {
+        if (!detail) return "-";
+        return detail.length > 50 ? detail.substring(0, 50) + "..." : detail;
+    };
 
     /**
      * fetchLogs: 백엔드 API로부터 실제 감사 로그 데이터를 가져옵니다.
@@ -50,81 +56,101 @@ export default function AuditLogsPage() {
         fetchLogs();
     }, []);
 
-    const formatDetail = (detail: string | null) => {
-        if (!detail) return "-";
-        return detail.length > 50 ? detail.substring(0, 50) + "..." : detail;
+    const getActionStyle = (action: string) => {
+        const type = action.toUpperCase();
+        if (type.includes("LOGIN")) return "bg-blue-500/10 text-blue-400 border-blue-500/20";
+        if (type.includes("CREATE")) return "bg-emerald-500/10 text-emerald-400 border-emerald-500/20";
+        if (type.includes("DELETE")) return "bg-red-500/10 text-red-400 border-red-500/20";
+        if (type.includes("UPDATE") || type.includes("ADMIN")) return "bg-purple-500/10 text-purple-400 border-purple-500/20";
+        if (type.includes("SEARCH")) return "bg-orange-500/10 text-orange-400 border-orange-500/20";
+        return "bg-slate-500/10 text-slate-400 border-slate-500/20";
     };
 
     return (
-        <div className="p-8 h-full overflow-y-auto bg-slate-950 text-slate-100">
+        <div className="p-8 h-full overflow-y-auto bg-slate-950 text-slate-100 selection:bg-orange-500/30">
             <div className="max-w-6xl mx-auto space-y-8">
                 <header className="flex items-center justify-between">
                     <div>
-                        <h1 className="text-3xl font-bold tracking-tight text-white">감사 로그</h1>
+                        <h1 className="text-3xl font-bold tracking-tight text-white">로그 관리</h1>
                         <p className="text-slate-400 mt-1">시스템에서 발생한 모든 보안 및 작업 로그를 모니터링합니다.</p>
                     </div>
-                    <Button variant="outline" className="border-slate-800 hover:bg-slate-800 gap-2 rounded-2xl" onClick={fetchLogs}>
-                        <Download className="w-4 h-4" />
-                        로그 새로고침
+                    <Button variant="outline" className="border-slate-800 hover:bg-slate-800 gap-2 rounded-2xl h-11 px-6 transition-all" onClick={fetchLogs}>
+                        <Clock className="w-4 h-4" />
+                        새로고침
                     </Button>
                 </header>
 
                 <div className="flex gap-4">
-                    {/* 검색 바: 실시간으로 filteredLogs 상태에 반영됩니다. */}
-                    <div className="relative flex-1">
-                        <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
+                    <div className="relative flex-1 group">
+                        <Search className="absolute left-4 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500 group-focus-within:text-orange-500 transition-colors" />
                         <Input
                             placeholder="사용자, 활동 검색..."
-                            className="pl-12 bg-slate-900 border-slate-800 rounded-2xl focus:ring-orange-500 py-6"
+                            className="pl-12 bg-slate-900 border-slate-800 rounded-2xl focus:ring-orange-500 py-6 border-white/5 focus:border-orange-500/50 transition-all shadow-inner"
                         />
                     </div>
                 </div>
 
-                <div className="bg-slate-900 border border-slate-800 rounded-[32px] shadow-2xl overflow-hidden">
+                <div className="bg-slate-900/50 backdrop-blur-xl border border-white/5 rounded-[40px] shadow-2xl overflow-hidden">
                     {loading ? (
-                        <div className="flex flex-col items-center justify-center py-20 gap-4">
-                            <Loader2 className="w-10 h-10 text-orange-500 animate-spin" />
-                            <p className="text-slate-500 font-medium">데이터를 불러오는 중입니다...</p>
+                        <div className="flex flex-col items-center justify-center py-32 gap-6">
+                            <div className="relative">
+                                <div className="w-12 h-12 border-2 border-orange-500/20 rounded-full animate-ping absolute inset-0"></div>
+                                <Loader2 className="w-12 h-12 text-orange-500 animate-spin relative z-10" />
+                            </div>
+                            <p className="text-slate-500 font-bold uppercase tracking-[0.2em] text-xs">Loading Activity Data</p>
                         </div>
                     ) : error ? (
-                        <div className="py-20 text-center text-red-500">{error}</div>
+                        <div className="py-20 text-center text-red-500 font-medium">{error}</div>
                     ) : (
                         <Table>
-                            <TableHeader className="bg-slate-800/50">
-                                <TableRow className="hover:bg-transparent border-slate-800">
-                                    <TableHead className="text-slate-300 font-semibold h-14 pl-8">시간</TableHead>
-                                    <TableHead className="text-slate-300 font-semibold">사용자</TableHead>
-                                    <TableHead className="text-slate-300 font-semibold">활동</TableHead>
-                                    <TableHead className="text-slate-300 font-semibold">리소스</TableHead>
-                                    <TableHead className="text-slate-300 font-semibold">상세 내용</TableHead>
+                            <TableHeader className="bg-white/5">
+                                <TableRow className="hover:bg-transparent border-white/5">
+                                    <TableHead className="text-slate-500 font-black h-16 pl-10 uppercase tracking-widest text-[10px]">시간</TableHead>
+                                    <TableHead className="text-slate-500 font-black uppercase tracking-widest text-[10px]">사용자</TableHead>
+                                    <TableHead className="text-slate-500 font-black uppercase tracking-widest text-[10px]">활동 유형</TableHead>
+                                    <TableHead className="text-slate-500 font-black uppercase tracking-widest text-[10px]">대상 리소스</TableHead>
+                                    <TableHead className="text-slate-500 font-black uppercase tracking-widest text-[10px]">상세 내역</TableHead>
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
                                 {logs.length === 0 ? (
                                     <TableRow>
-                                        <TableCell colSpan={5} className="text-center py-10 text-slate-500">
-                                            기록된 감사 로그가 없습니다.
+                                        <TableCell colSpan={5} className="text-center py-20 text-slate-600 font-bold uppercase tracking-widest text-xs">
+                                            No activity logs found
                                         </TableCell>
                                     </TableRow>
                                 ) : (
                                     logs.map((log) => (
-                                        <TableRow key={log.id} className="border-slate-800 hover:bg-slate-800/30 transition-colors h-16">
-                                            <TableCell className="text-slate-400 pl-8">
-                                                <div className="flex items-center gap-2 text-xs">
-                                                    <Clock className="w-3 h-3 text-orange-500" />
-                                                    {new Date(log.created_at).toLocaleString("ko-KR")}
+                                        <TableRow key={log.id} className="border-white/5 hover:bg-white/[0.02] transition-colors group">
+                                            <TableCell className="text-slate-400 pl-10">
+                                                <div className="flex items-center gap-3">
+                                                    <div className="w-1.5 h-1.5 rounded-full bg-orange-500/40 group-hover:bg-orange-500 transition-colors"></div>
+                                                    <div className="flex flex-col">
+                                                        <span className="text-slate-200 font-bold text-xs">
+                                                            {new Date(log.created_at).toLocaleDateString("ko-KR").replace(/\.$/, "")}
+                                                        </span>
+                                                        <span className="text-[10px] text-slate-500 font-medium font-mono">
+                                                            {new Date(log.created_at).toLocaleTimeString("ko-KR", { hour12: false })}
+                                                        </span>
+                                                    </div>
                                                 </div>
                                             </TableCell>
                                             <TableCell>
-                                                <div className="flex items-center gap-2">
-                                                    <div className="w-7 h-7 rounded-xl bg-orange-500/20 text-orange-500 flex items-center justify-center text-[10px] font-bold">
+                                                <div className="flex items-center gap-3">
+                                                    <div className={cn(
+                                                        "w-9 h-9 rounded-2xl flex items-center justify-center text-xs font-black shadow-lg shadow-black/20 border border-white/5 transition-transform group-hover:scale-110",
+                                                        log.user_name === "admin" ? "bg-orange-500/10 text-orange-500" : "bg-blue-500/10 text-blue-500"
+                                                    )}>
                                                         {log.user_name ? log.user_name[0].toUpperCase() : "?"}
                                                     </div>
-                                                    <span className="font-medium">{log.user_name || "System"}</span>
+                                                    <span className="font-bold text-slate-200 text-sm">{log.user_name || "System"}</span>
                                                 </div>
                                             </TableCell>
                                             <TableCell>
-                                                <Badge className="bg-orange-500/10 text-orange-500 border-orange-500/20 text-[10px]">
+                                                <Badge className={cn(
+                                                    "px-3 py-1 rounded-full border shadow-sm font-bold text-[10px] uppercase tracking-wider",
+                                                    getActionStyle(log.action_type)
+                                                )}>
                                                     {log.action_type}
                                                 </Badge>
                                             </TableCell>

@@ -119,7 +119,7 @@ def run_offline_meta_only_from_jsonl(
 
     Notes:
       - video frame is fetched by seeking CAP_PROP_POS_FRAMES to record.src_pos_frames (best-effort)
-      - timeline ts_ms is synthesized by (idx * 1000/fps), sufficient for EventSelector gap logic
+      - timeline ts_ms uses src_pos_msec (jsonl) or cap_pos_msec (fallback); idx*step_ms only if unknown
     """
     native_fps = _get_native_fps(uri)
 
@@ -139,7 +139,8 @@ def run_offline_meta_only_from_jsonl(
         raise RuntimeError(f"failed to open video: {uri}")
 
     max_frames = max(1, int(float(cfg.seconds) * float(cfg.fps)))
-    step_ms = int(1000.0 / float(cfg.fps)) if cfg.fps > 0 else 100
+    base_ts = None
+    last_ts = -1
 
     n_frames = 0
     n_events = 0
@@ -163,8 +164,15 @@ def run_offline_meta_only_from_jsonl(
                 if got is None:
                     break
                 cap_pos_msec, cap_pos_frames, frame_bgr = got
-
-                ts_ms = int(idx * step_ms)
+                raw_ts = pos_msec if pos_msec >= 0 else int(cap_pos_msec)
+                if raw_ts < 0:
+                    raw_ts = int(idx * step_ms)
+                if base_ts is None:
+                    base_ts = raw_ts
+                ts_ms = int(raw_ts - base_ts)
+                if ts_ms < last_ts:
+                    ts_ms = last_ts
+                last_ts = ts_ms
 
                 item = FrameItem(
                     ts_ms=ts_ms,
