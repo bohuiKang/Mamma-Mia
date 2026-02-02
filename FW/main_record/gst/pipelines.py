@@ -2,7 +2,7 @@ from __future__ import annotations
 import subprocess
 # 외부 커맨드 실행을 위해 subprocess import 
 from typing import Literal
-from config import Config
+from ..config import Config
 
 Mode = Literal["auto", "h264", "mjpeg", "raw"]
 # 4개중 하나만 허용 
@@ -57,14 +57,14 @@ def build_record_pipeline(cfg: Config, *, session_dir: str, mode: str | None = N
         f'location="{fallback_location}"'
     )
 
-    target_fps = cfg.raw_fps if mode == "raw" else cfg.fps
+    target_fps = cfg.raw_fps if mode == "raw" else cfg.source_native_fps
 
     enc_x264 = (
         f"x264enc tune=zerolatency speed-preset=superfast bitrate={cfg.bitrate_kbps} "
         f"key-int-max={target_fps*2} bframes=0 ! "
     )
 
-    # If webcam runs at 30fps, normalize down to cfg.fps via videorate.
+    # If webcam runs at 30fps, normalize down to cfg.source_native_fps via videorate.
     force_fps = f"videorate ! video/x-raw,framerate={target_fps}/1"
 
     if mode == "mjpeg":

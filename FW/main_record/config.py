@@ -5,13 +5,13 @@ from dataclasses import dataclass
 class Config:
     # Camera
     device: str = "/dev/video0" # USB 웹캠(V4L2) 장치 경로
-    cam_id: str = "cam01" # 카메라 식별자 
+    cctv_id: str = "cam01" # 카메라 식별자 
     root_dir: str = "/mnt/cctv/cam01" # 저장 루트 디렉토리
 
         # 해상도 
     width: int = 1280 # 가로 픽셀수
     height: int = 720 # 세로 픽셀수
-    fps: int = 15 # 초당 프레임 수
+    source_native_fps: int = 15 # 초당 프레임 수
     raw_fps: int = 10 # raw(YUYV) fallback 저장 목표
 
     # Recording

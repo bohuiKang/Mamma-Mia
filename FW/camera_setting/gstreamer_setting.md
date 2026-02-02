@@ -65,7 +65,7 @@ python3 -c "import gi; gi.require_version('Gst','1.0'); from gi.repository impor
 
 ```
 sqlite3 /mnt/ssd/cam01/metadata.sqlite3 \
-"select opened_at, closed_at, file_size_bytes, delete_reason, segment_path from segments order by id desc limit 5;"
+"select opened_at, closed_at, file_size_bytes, delete_reason, source_path from segments order by id desc limit 5;"
 
 ```
 

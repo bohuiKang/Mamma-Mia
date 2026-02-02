@@ -5,14 +5,14 @@ import sqlite3
 SCHEMA_SQL = """
 CREATE TABLE IF NOT EXISTS segments (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
-  cam_id TEXT NOT NULL,
+  cctv_id TEXT NOT NULL,
   session TEXT NOT NULL,
 
   fragment_id INTEGER,
-  segment_path TEXT NOT NULL UNIQUE,
+  source_path TEXT NOT NULL UNIQUE,
 
-  start_ts_ms INTEGER NOT NULL,
-  end_ts_ms   INTEGER,
+  segment_start_ts_ms INTEGER NOT NULL,
+  segment_end_ts_ms   INTEGER,
   start_iso   TEXT NOT NULL,
   end_iso     TEXT,
 
@@ -24,7 +24,7 @@ CREATE TABLE IF NOT EXISTS segments (
   mode TEXT,
   width INTEGER,
   height INTEGER,
-  fps INTEGER,
+  source_native_fps INTEGER,
   bitrate_kbps INTEGER,
 
   deleted_at_ms INTEGER,
@@ -32,8 +32,8 @@ CREATE TABLE IF NOT EXISTS segments (
 
   notes TEXT
 );
-CREATE INDEX IF NOT EXISTS idx_segments_cam_time ON segments(cam_id, start_ts_ms, end_ts_ms);
-CREATE INDEX IF NOT EXISTS idx_segments_time ON segments(start_ts_ms, end_ts_ms);
+CREATE INDEX IF NOT EXISTS idx_segments_cam_time ON segments(cctv_id, segment_start_ts_ms, segment_end_ts_ms);
+CREATE INDEX IF NOT EXISTS idx_segments_time ON segments(segment_start_ts_ms, segment_end_ts_ms);
 CREATE INDEX IF NOT EXISTS idx_segments_deleted ON segments(deleted_at_ms);
 """
 

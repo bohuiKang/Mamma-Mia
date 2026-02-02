@@ -90,7 +90,7 @@ sink = (
 - `send-keyframe-requests=true` 키프레임에서 자르기, splitmuxsink가 “키프레임 하나 보내줘” 요청을 upstream 날릴 수 있게 해주는 옵션 -> 세그먼트 시작이 깨지거나 재생이 불안정 해지는걸 줄여줌
 
 
-`key-int-max={cfg.fps*2}` 최대 키 프레임 간격 2초로 잡음
+`key-int-max={cfg.source_native_fps*2}` 최대 키 프레임 간격 2초로 잡음
 `bframes=0` 지연 줄이고 실시간성 높임 
 
 
@@ -173,12 +173,12 @@ PY
 시간 관련 정리
 
 ## db.schema.py
-`cam_id` : 카메라 id
+`cctv_id` : 카메라 id
 `session` : 녹화 실행한 구간 느낌 , 서비스 재시작 재부팅 하는 경우에 session 없으면 재시작 전/후 파일이 섞여서 추적이 어려움
 `fragment_id` : 조각난 파일 번호
-`segment_path UNIQUE` : 파일 경로 (유일키로 사용하기 좋음
+`source_path UNIQUE` : 파일 경로 (유일키로 사용하기 좋음
 )
-`start_ts_ms`, `end_ts_ms` : 세그먼트 시작시간 끝시간
+`segment_start_ts_ms`, `segment_end_ts_ms` : 세그먼트 시작시간 끝시간
 `start_iso`, `end_iso`: 사람이 확인하기 쉬운 문자열
 `start_pts_ns`,`end_pts_ns` : 영상 스트림 내부 시간축에서 어디인지
 `duration_ms` : 세그먼트의 시간 (길이)
@@ -194,7 +194,7 @@ Recorder가 만든 세그먼트(mp4 파일) 정보를 SQLite segments 테이블�
 Recorder는 “GStreamer 이벤트/파일 생성”을 담당하고, Repo는 “DB에 기록/조회”를 담당해서 책임을 분리한 구조.
 
 - repo에 self.conn.execute에 INSERT OR IGNORE인데 
-OR IGNORE인 이유 segment_path가 UNIQUE라서 중복 insert 시 오류가 날 수 있음 -> 이때 서비스가 죽지 않게 하는 방어로 작용 
+OR IGNORE인 이유 source_path가 UNIQUE라서 중복 insert 시 오류가 날 수 있음 -> 이때 서비스가 죽지 않게 하는 방어로 작용 
 
 query_overlap이 핵심 - 조회의 핵심
 

@@ -31,7 +31,7 @@ def ffprobe_duration_sec(path: str) -> float:
 def extract_clip(
     *,
     db_path: str,
-    cam_id: str,
+    cctv_id: str,
     start_ms: int,
     end_ms: int,
     out_path: str,
@@ -45,20 +45,20 @@ def extract_clip(
     conn = sqlite3.connect(db_path)
     try:
         repo = SegmentRepo(conn)
-        rows = repo.query_overlap(cam_id, start_ms=start_ms, end_ms=end_ms)
+        rows = repo.query_overlap(cctv_id, start_ms=start_ms, end_ms=end_ms)
         if not rows:
             raise RuntimeError("No overlapping segments for requested time range.")
 
         parts: List[str] = []
 
         for i, row in enumerate(rows, start=1):
-            seg_path = row.segment_path
+            seg_path = row.source_path
             if not os.path.exists(seg_path):
                 repo.mark_deleted(seg_path, "missing")
                 continue
 
-            seg_start_ms = row.start_ts_ms
-            seg_end_ms = row.end_ts_ms
+            seg_start_ms = row.segment_start_ts_ms
+            seg_end_ms = row.segment_end_ts_ms
             if seg_end_ms is None:
                 dur = ffprobe_duration_sec(seg_path)
                 seg_end_ms = seg_start_ms + int(dur * 1000)
