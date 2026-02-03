@@ -109,7 +109,7 @@ def infer_video_realtime(
                 dets_j = _jsonable(dets)
 
                 if frame is not None:
-                    scores = [d['score'] for d in dets_j]
+                    scores = [d.score for d in dets]
                     if scores:
                         max_score = max(scores)
 
@@ -119,11 +119,11 @@ def infer_video_realtime(
 
                         # [CASE 1] 클린 데이터 (특정 탐지 결과가 0.8 이상인 확실한 사진)
                         elif any(s > 0.8 for s in scores) and (largest_conf is None or max_score > largest_conf['max_score']):
-                            largest_conf = {"frame": frame.copy(), "dets": dets_j, "max_score": max_score}
+                            largest_conf = {"frame": frame.copy(), "dets": dets, "max_score": max_score}
 
                         # [CASE 2] 확실한 배경 (가장 높은 점수조차 0.3 미만인 경우)
                         elif smallest_conf is None or max_score < smallest_conf['max_score']:
-                            smallest_conf = {"frame": frame.copy(), "dets": dets_j, "max_score": max_score}
+                            smallest_conf = {"frame": frame.copy(), "dets": dets, "max_score": max_score}
 
                 rec = {
                     "ok": True,
@@ -147,41 +147,34 @@ def infer_video_realtime(
                     break
 
         # 저장할 폴더 생성
-        save_dir = "outputs/dataset"
-        os.makedirs(save_dir, exist_ok=True)
-        metadata_path = os.path.join(save_dir, "metadata.jsonl")
+        save_dir = os.path.join("output", "dataset")
+        jpg_dir = os.path.join(save_dir, "images")
+        txt_dir = os.path.join(save_dir, "labels")
+        os.makedirs(jpg_dir, exist_ok=True)
+        os.makedirs(txt_dir, exist_ok=True)
 
         # 1. 고품질 데이터(Positive) 저장
         if largest_conf is not None:
             t = int(time.time())
             img_name = f"pos_{t}.jpg"
-            meta_record = {
-                "timestamp": t,
-                "img_path": img_name,
-                "label_type": "positive",
-                "max_score": largest_conf['max_score'],
-                "dets": largest_conf['dets']
-            }
-            cv2.imwrite(os.path.join(save_dir, img_name), largest_conf['frame'])
-            with open(metadata_path, "a", encoding="utf-8") as f:
-                f.write(json.dumps(meta_record, ensure_ascii=False) + "\n")
-            print(f"Saved Positive Sample: {os.path.join(save_dir, img_name)}")
+            label_name = f"pos_{t}.txt"
+
+            cv2.imwrite(os.path.join(jpg_dir, img_name), largest_conf['frame'])
+            with open(os.path.join(txt_dir, label_name), "w") as f:
+                for det in largest_conf['dets']:
+                    # det가 [cls, x, y, w, h] 형태라고 가정
+                    if det.score > 0.8:
+                        f.write(f"{det.cls} {det.xywhn_x:.6f} {det.xywhn_y:.6f} {det.xywhn_w:.6f} {det.xywhn_h:.6f}\n")
 
         # 2. 확실한 배경(Negative) 저장
         if smallest_conf is not None:
             t = int(time.time())
             img_name = f"neg_{t}.jpg"
-            meta_record = {
-                "timestamp": t,
-                "img_path": img_name,
-                "label_type": "negative",
-                "max_score": smallest_conf['max_score'],
-                "dets": smallest_conf['dets']
-            }
-            cv2.imwrite(os.path.join(save_dir, img_name), smallest_conf['frame'])
-            with open(metadata_path, "a", encoding="utf-8") as f:
-                f.write(json.dumps(meta_record, ensure_ascii=False) + "\n")
-            print(f"Saved Negative Sample: {os.path.join(save_dir, img_name)}")
+            label_name = f"neg_{t}.txt"
+
+            cv2.imwrite(os.path.join(jpg_dir, img_name), smallest_conf['frame'])
+            with open(os.path.join(txt_dir, label_name), "w") as f:
+                f.write("")
 
         return {
             "ok": True,

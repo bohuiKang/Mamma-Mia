@@ -263,8 +263,8 @@ if __name__ == "__main__":
             # 생성된 데이터를 바탕으로 훈련 가동
             # 전체적으로 최대 6분 정도 소요 예정
             data_info = {
-                'train': os.path.join("datasets", "coco128", "images", "train2017"),
-                'val': os.path.join("datasets", "coco128", "images", "train2017"),
+                'train': os.path.join("output", "dataset", "images"),
+                'val': os.path.join("output", "dataset", "images"),
                 'nc': len(context._yolo.impl.model.names.copy()),
                 'names': context._yolo.impl.model.names.copy()
             }
