@@ -45,9 +45,9 @@ def create_redis_client(
 # Helpers
 # ----------------------------
 def _get_cctv_id(meta: Dict[str, Any]) -> str:
-    v = meta.get("cctv_id") or meta.get("camera_id")
+    v = meta.get("cctv_id") or meta.get("cctv_id")
     if not v:
-        raise KeyError("meta must include cctv_id (or legacy camera_id)")
+        raise KeyError("meta must include cctv_id (or legacy cctv_id)")
     return str(v)
 
 
@@ -95,16 +95,14 @@ def prepare_meta_for_redis(meta: Dict[str, Any]) -> Dict[str, str]:
     cctv_id = _get_cctv_id(meta)
     event_uid = _build_event_uid(cctv_id, event_id)
 
-    redis_image_ref = f"eventbin:{event_uid}:thumb"
-    redis_video_ref = f"eventbin:{event_uid}:clip"
+    redis_image_path = f"eventbin:{event_uid}:thumb"
+    redis_video_path = f"eventbin:{event_uid}:clip"
 
     meta["event_uid"] = event_uid
-    meta["redis_image_ref"] = redis_image_ref
-    meta["redis_video_ref"] = redis_video_ref
+    meta["redis_image_path"] = redis_image_path
+    meta["redis_video_path"] = redis_video_path
 
     # 기존 호환 alias
-    meta["image_ref"] = redis_image_ref
-    meta["video_ref"] = redis_video_ref
 
     out: Dict[str, str] = {}
     for k, v in meta.items():

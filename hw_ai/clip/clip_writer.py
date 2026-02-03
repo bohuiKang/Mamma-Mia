@@ -34,7 +34,7 @@ class ClipMeta:
     # ids
     event_id: str
     track_id: int
-    camera_id: str
+    cctv_id: str
 
     # pipeline time (wall-clock epoch ms) - informational (legacy fields kept)
     start_ts_ms: int
@@ -54,7 +54,7 @@ class ClipMeta:
     cls: int
 
     # source info
-    source_uri: str
+    source_path: str
     source_native_fps: float
 
     # debug ids
@@ -72,7 +72,7 @@ class ClipMeta:
     source_window_end_pos_frames: int = -1
 
     # story 3-3 (text matching) - optional (legacy kept)
-    text_query: str = ""
+    raw_text: str = ""
     text_filter_enabled: bool = False
     text_raw: float = 0.0
     text_ema: float = 0.0
@@ -95,14 +95,17 @@ class ClipMeta:
     event_end_ts_ms: int = -1
 
     # clip window in *source timeline* (msec)
-    clip_src_start_msec: int = -1
-    clip_src_end_msec: int = -1
+    clip_start_time: int = -1
+    clip_end_time: int = -1
+
+    # duration (seconds) - nullable
+    duration_sec: Optional[float] = None
 
     # storage refs (central/redis/worker will interpret via storage_type)
     storage_type: str = "filesystem"  # "filesystem" | "redis" ...
-    image_ref: str = ""              # optional representative image path/key
-    video_ref: str = ""              # clip.mp4 path/key
-    meta_ref: str = ""               # optional per-frame timeline json path/key
+    image_path: str = ""              # optional representative image path/key
+    video_path: str = ""              # clip.mp4 path/key
+    meta_path: str = ""               # optional per-frame timeline json path/key
 
     # bbox contract hints (so downstream doesn't guess)
     bbox_format: str = "xyxy_px"
@@ -175,10 +178,14 @@ class EventClipSession:
 
             # msec (rebuild key) with fallback
             msec = _to_msec(it, fallback_fps=float(self.meta.source_native_fps or 0.0))
-            if self._first_msec is None and msec >= 0:
-                self._first_msec = msec
             if msec >= 0:
-                self._last_msec = msec
+                if self._first_msec is None:
+                    self._first_msec = msec
+                    self._last_msec = msec
+                else:
+                    # src_pos_msec may be non-monotonic; keep min/max
+                    self._first_msec = min(self._first_msec, msec)
+                    self._last_msec = max(self._last_msec, msec)
 
             self._ensure_writer(it.frame_bgr)
             self._vw.write(it.frame_bgr)
@@ -216,22 +223,34 @@ class EventClipSession:
             self.meta.event_end_ts_ms = int(self.meta.end_ts_ms)
 
         # clip window in source timeline (msec)
-        self.meta.clip_src_start_msec = int(self.meta.source_window_start_msec)
-        self.meta.clip_src_end_msec = int(self.meta.source_window_end_msec)
+        self.meta.clip_start_time = int(self.meta.source_window_start_msec)
+        self.meta.clip_end_time = int(self.meta.source_window_end_msec)
+
+        # final guard: swap if inverted
+        if self.meta.clip_start_time >= 0 and self.meta.clip_end_time >= 0 and self.meta.clip_end_time < self.meta.clip_start_time:
+            self.meta.clip_start_time, self.meta.clip_end_time = self.meta.clip_end_time, self.meta.clip_start_time
+
+        # duration_sec (nullable)
+        cs = int(self.meta.clip_start_time or -1)
+        ce = int(self.meta.clip_end_time or -1)
+        if cs >= 0 and ce >= 0 and ce >= cs:
+            self.meta.duration_sec = float(ce - cs) / 1000.0
+        else:
+            self.meta.duration_sec = None
 
         # default storage refs
         if self.meta.storage_type == "filesystem":
-            if not self.meta.video_ref:
-                self.meta.video_ref = self.mp4_path.as_posix()
-            # meta_ref는 priority=2에서만 생성할 수 있으니 기본은 빈 값 유지
+            if not self.meta.video_path:
+                self.meta.video_path = self.mp4_path.as_posix()
+            # meta_path는 priority=2에서만 생성할 수 있으니 기본은 빈 값 유지
 
         # ===== write meta.json =====
         if self.cfg.save_meta:
             meta = asdict(self.meta)
 
-            # require camera_id (no empty)
-            if not meta.get("camera_id"):
-                raise ValueError("meta.json missing required field: camera_id")
+            # require cctv_id (no empty)
+            if not meta.get("cctv_id"):
+                raise ValueError("meta.json missing required field: cctv_id")
 
             with open(self.meta_path, "w", encoding="utf-8") as f:
                 json.dump(meta, f, ensure_ascii=False, indent=2)

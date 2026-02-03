@@ -67,7 +67,7 @@ def _compute_offsets_ms(meta: dict) -> Tuple[int, int, int]:
       -> target is event_start relative to clip_start (clamped)
 
     SSOT v1 meta:
-      - clip_src_start_msec/clip_src_end_msec are *source timeline* msec
+      - clip_start_time/clip_end_time are *source timeline* msec
       - event_* are epoch ms (not comparable to source timeline)
       -> target falls back to center
     """
@@ -92,15 +92,15 @@ def _compute_offsets_ms(meta: dict) -> Tuple[int, int, int]:
         return clip_dur, target, center
 
     # SSOT v1 fallback: source-timeline window (event epoch vs source timeline not comparable)
-    for k in ("clip_src_start_msec", "clip_src_end_msec"):
+    for k in ("clip_start_time", "clip_end_time"):
         if k not in meta:
             raise ValueError(f"meta missing required field: {k}")
 
-    clip_start = int(meta["clip_src_start_msec"])
-    clip_end = int(meta["clip_src_end_msec"])
+    clip_start = int(meta["clip_start_time"])
+    clip_end = int(meta["clip_end_time"])
     if clip_end <= clip_start:
         raise ValueError(
-            f"invalid clip range: clip_src_end_msec({clip_end}) <= clip_src_start_msec({clip_start})"
+            f"invalid clip range: clip_end_time({clip_end}) <= clip_start_time({clip_start})"
         )
 
     clip_dur = clip_end - clip_start

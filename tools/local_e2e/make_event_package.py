@@ -95,7 +95,7 @@ def main() -> None:
         "schema_version": "v1",
         "event_id": event_id,
         "track_id": 0,
-        "camera_id": args.camera_id,
+        "cctv_id": args.cctv_id,
         "start_ts_ms": _now_ms(),
         "end_ts_ms": _now_ms(),
         "pre_ms": 5000,
@@ -105,7 +105,7 @@ def main() -> None:
         "x1": 0.0, "y1": 0.0, "x2": 0.0, "y2": 0.0,
         "score": 0.0,
         "cls": 0,
-        "source_uri": str(src),
+        "source_path": str(src),
         "storage_type": "filesystem",
         # edge-local paths (will be rewritten by redis ingest to refs)
         "image_path": str(thumb),

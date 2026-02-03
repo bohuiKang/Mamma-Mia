@@ -105,7 +105,7 @@ def process_one_event(*, siglip, reid, stream_name: str, msg_id: str, msg_data: 
         extend_match_ttl(event_key, thumb_key, clip_key)
 
         metadata = {
-            "cctv_id": meta.get("cctv_id", meta.get("camera_id", "")),
+            "cctv_id": meta.get("cctv_id",""),
             "search_id": search_id,
             "clip_start_time": meta.get("clip_start_time", ""),
             "clip_end_time": meta.get("clip_end_time", ""),
