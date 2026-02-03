@@ -1,5 +1,7 @@
 import asyncio
 import httpx
+import json
+import time
 from fastapi import FastAPI, BackgroundTasks, HTTPException
 from pydantic import BaseModel
 from typing import List
@@ -112,12 +114,22 @@ async def edge_complete(req: EdgeCompletionRequest, background_tasks: Background
         if not total_cctvs_bytes:
             raise HTTPException(status_code=404, detail="Search ID not found or cctv_ids not set")
         
-        total_cctvs = len(eval(total_cctvs_bytes.decode()))
+        total_cctvs = len(json.loads(total_cctvs_bytes.decode("utf-8")))
 
         # 모든 CCTV가 완료되었는지 확인
         if completed_count >= total_cctvs:
-            background_tasks.add_task(notify_backend_on_completion, req.search_id)
-            return {"status": "all_completed", "message": "All edge devices completed. Checking for finalization."}
+            # 알림 프로세스가 중복 실행되지 않도록 lock 설정 (set if not exist)
+            lock_key = f"notification_lock:{req.search_id}"
+            is_locked = await redis_client.setnx(lock_key, "true")
+
+            if is_locked:
+                # lock이 성공적으로 설정된 경우에만 background task 추가
+                await redis_client.expire(lock_key, 3600) # lock 키에 타임아웃 설정
+                background_tasks.add_task(notify_backend_on_completion, req.search_id)
+                return {"status": "all_completed", "message": "All edge devices completed. Notification task initiated."}
+            else:
+                # 이미 다른 요청에 의해 알림 프로세스가 진행 중
+                return {"status": "all_completed", "message": "All edge devices completed. Notification task is already in progress."}
 
         return {"status": "success", "message": f"{completed_count}/{total_cctvs} completed"}
 
@@ -127,42 +139,63 @@ async def edge_complete(req: EdgeCompletionRequest, background_tasks: Background
 
 async def notify_backend_on_completion(search_id: str):
     """
-    모든 작업 완료 후 백엔드에 알림
+    모든 작업 완료 후 백엔드에 알림 (타임아웃 및 중복 방지 기능 추가)
     """
+    lock_key = f"notification_lock:{search_id}"
+    start_time = time.time()
+    timeout_seconds = 3600  # 1시간 타임아웃
+
     s_rt = getattr(settings, "STREAM_REALTIME", "stream:event:realtime")
     s_past = getattr(settings, "STREAM_PAST", "stream:event:past")
     group = getattr(settings, "STREAM_GROUP", "ai_workers")
 
     # TODO: 이 URL은 설정 파일로 분리해야 합니다.
-    BACKEND_URL = "http://localhost:8000/callback/complete" 
+    BACKEND_URL = "http://localhost:8000"
 
-    while True:
-        # 1. 스트림에 대기 중인 메시지 확인
-        pending_rt = await redis_client.xpending(s_rt, group)
-        pending_past = await redis_client.xpending(s_past, group)
-        
-        # 2. 작업 중인 consumer 확인
-        consumers_rt = await redis_client.xinfo_consumers(s_rt, group)
-        consumers_past = await redis_client.xinfo_consumers(s_past, group)
+    try:
+        while True:
+            # 타임아웃 확인
+            if time.time() - start_time > timeout_seconds:
+                print(f"[Central] Notification task for search_id: {search_id} timed out.")
+                break
 
-        # 3. 백엔드로 전송되지 않은 결과 확인
-        # (이 부분은 worker의 구현에 따라 달라질 수 있으므로, 지금은 스트림 상태만 확인)
+            # 1. 스트림에 대기 중인 메시지 확인
+            pending_rt = await redis_client.xpending_summary(s_rt, group)
+            pending_past = await redis_client.xpending_summary(s_past, group)
+            
+            is_stream_empty = pending_rt['pending'] == 0 and pending_past['pending'] == 0
+            
+            # 2. 작업 중인 consumer가 있는지 확인 (pending 메시지가 0이고, consumer의 idle 시간이 오래되었다면 작업이 없다고 간주)
+            #   xinfo_consumers는 idle 시간을 밀리초 단위로 반환
+            idle_threshold_ms = 30000 # 30초 이상 idle 상태면 작업이 없다고 가정
+            
+            async def get_active_consumers(stream, group):
+                consumers = await redis_client.xinfo_consumers(stream, group)
+                return [c for c in consumers if c['idle'] < idle_threshold_ms]
 
-        # 모든 조건이 충족되면 백엔드에 알림
-        if pending_rt['pending'] == 0 and pending_past['pending'] == 0 and not consumers_rt and not consumers_past:
-            try:
-                backend_url = f"{BACKEND_URL}/callback/complete"
-                async with httpx.AsyncClient() as client:
-                    await client.post(backend_url, json={"search_id": search_id, "complete": True}, timeout=5.0)
-                print(f"[Central] Notified backend for search_id: {search_id}")
-                break 
-            except Exception as e:
-                print(f"[Central] Failed to notify backend: {e}")
-                # 실패 시 재시도를 위해 잠시 대기
-                await asyncio.sleep(10)
-        else:
-            # 조건 미충족 시, 잠시 대기 후 다시 확인
-            await asyncio.sleep(10)
+            active_consumers_rt = await get_active_consumers(s_rt, group)
+            active_consumers_past = await get_active_consumers(s_past, group)
+
+            is_worker_idle = not active_consumers_rt and not active_consumers_past
+
+            # 모든 조건이 충족되면 백엔드에 알림
+            if is_stream_empty and is_worker_idle:
+                try:
+                    backend_url = f"{BACKEND_URL}/callback/complete"
+                    async with httpx.AsyncClient() as client:
+                        await client.post(backend_url, json={"search_id": search_id, "complete": True}, timeout=10.0)
+                    print(f"[Central] Notified backend for search_id: {search_id}")
+                    break  # 성공적으로 알림 후 루프 종료
+                except Exception as e:
+                    print(f"[Central] Failed to notify backend for {search_id}: {e}. Retrying...")
+                    await asyncio.sleep(10) # 실패 시 잠시 후 재시도
+            else:
+                # 조건 미충족 시, 잠시 대기 후 다시 확인
+                await asyncio.sleep(15)
+    finally:
+        # 루프가 종료되면 (성공, 타임아웃 등) lock 키를 삭제
+        await redis_client.delete(lock_key)
+        print(f"[Central] Notification lock released for search_id: {search_id}")
 
 
 async def trigger_edge_devices(cctv_ips: List[str], search_data: dict):
@@ -171,7 +204,7 @@ async def trigger_edge_devices(cctv_ips: List[str], search_data: dict):
     """
     # 검색 시작 시 cctv_ids를 Redis에 저장
     search_key = f"search:{search_data['search_id']}"
-    await redis_client.hset(search_key, "cctv_ids", str(cctv_ips))
+    await redis_client.hset(search_key, "cctv_ids", json.dumps(cctv_ips))
 
     async with httpx.AsyncClient() as client:
         tasks = []
