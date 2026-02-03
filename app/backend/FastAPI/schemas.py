@@ -1,4 +1,4 @@
-from pydantic import BaseModel, model_validator, Field, ConfigDict
+from pydantic import BaseModel, model_validator, Field, ConfigDict, computed_field
 from typing import Optional, List, Dict, Any
 from datetime import datetime
 
@@ -32,7 +32,8 @@ class CCTVRead(BaseModel):
     """CCTV 정보 조회 시 사용하는 응답 스키마"""
     id: int
     cctv_id: str
-    name: Optional[str] = None
+    name: Optional[str] = Field(None, alias="label")
+    label: Optional[str] = None
     location_name: Optional[str] = None
     is_active: bool
     status: str = "online" 
@@ -148,28 +149,25 @@ class CandidateRead(BaseModel):
     clips: List[CandidateClipRead] = []
     cctv: Optional[CCTVRead] = None
     
-    # 프론트엔드 호환용 가상 필드
-    cctv_id: Optional[str] = None
-    seen_at: Optional[datetime] = None
-
-    @model_validator(mode="before")
-    @classmethod
-    def inject_compatibility_fields(cls, data):
-        """기존 필드를 사용하는 프론트엔드를 위해 필드값을 매핑해주는 벨리데이터"""
-        if isinstance(data, dict):
-             # seen_at 매핑
-             data["seen_at"] = data.get("created_at")
-             # cctv_id 매핑 (관계가 로드된 경우)
-             if data.get("cctv"):
-                 data["cctv_id"] = data["cctv"].get("cctv_id")
-        else:
-             setattr(data, "seen_at", getattr(data, "created_at", None))
-             cctv = getattr(data, "cctv", None)
-             if cctv:
-                 setattr(data, "cctv_id", getattr(cctv, "cctv_id", None))
-        return data
-
     model_config = ConfigDict(from_attributes=True)
+
+    @computed_field
+    @property
+    def seen_at(self) -> Optional[datetime]:
+        """기존 필드와의 호환성을 위해 created_at을 seen_at으로 반환"""
+        return self.created_at
+
+    @computed_field
+    @property
+    def cctv_id(self) -> Optional[str]:
+        """관계된 CCTV 객체에서 문자열 ID 추출"""
+        return self.cctv.cctv_id if self.cctv else None
+
+    @computed_field
+    @property
+    def label(self) -> Optional[str]:
+        """프론트엔드에서 사용하는 카메라 이름 필드"""
+        return self.cctv.label if self.cctv else None
 
 # --- 실시간 후보군 스키마 ---
 class RealtimeCandidateRead(BaseModel):

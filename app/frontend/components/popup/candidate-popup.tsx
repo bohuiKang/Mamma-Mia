@@ -82,21 +82,22 @@ export function CandidatePopup({
             const thumbnailPath = firstImage?.web_image_path;
             const videoPath = firstClip?.web_clip_path;
 
-            const displayCameraName = item.cctv?.name || item.cctv_id || "알 수 없는 카메라";
+            const displayCameraName = item.label || item.cctv?.label || item.cctv_id || "알 수 없는 카메라";
+            const actualStartTime = item.seen_at || firstClip?.clip_start_time || item.created_at;
 
             return {
               id: item.event_uid,
               dbId: item.id,
               cameraId: item.cctv_id,
               cameraName: displayCameraName,
-              timestampIso: item.seen_at,
+              timestampIso: actualStartTime,
               similarity: item.siglip_score ?? 0,
-              thumbnailUrl: thumbnailPath ? (thumbnailPath.startsWith("/storage") ? `${API_BASE}${thumbnailPath}` : thumbnailPath) : "/api/placeholder/120/80",
+              thumbnailUrl: thumbnailPath ? (thumbnailPath.startsWith("/storage") ? `${API_BASE}${thumbnailPath}` : thumbnailPath) : "https://placehold.co/400x225?text=No+Thumbnail",
               videoUrl: videoPath ? (videoPath.startsWith("/storage") ? `${API_BASE}${videoPath}` : videoPath) : undefined,
-              clipRange: firstClip ? {
-                startIso: firstClip.clip_start_time || item.seen_at,
-                endIso: firstClip.clip_end_time || item.seen_at
-              } : { startIso: item.seen_at, endIso: item.seen_at },
+              clipRange: {
+                startIso: actualStartTime,
+                endIso: firstClip?.clip_end_time || item.seen_at
+              },
               duration: firstClip?.duration_sec
             };
           });
@@ -289,21 +290,24 @@ export function CandidatePopup({
                     {camera?.status === "online" ? "운영 중" : "점검 중"}
                   </span>
                 </div>
-                <div className="flex items-center justify-between text-sm py-3 border-b border-white/5">
-                  <span className="text-slate-500 font-medium">유사도</span>
-                  <span
-                    className={cn(
-                      "font-medium",
-                      displayedCandidate.similarity >= 0.8
-                        ? "text-success"
-                        : displayedCandidate.similarity >= 0.6
-                          ? "text-warning"
-                          : "text-muted-foreground"
-                    )}
-                  >
-                    {(displayedCandidate.similarity * 100).toFixed(1)}%
-                  </span>
-                </div>
+                {/* 과거 데이터일 때만 유사도 수치 표시 */}
+                {type === "past" && (
+                  <div className="flex items-center justify-between text-sm py-3 border-b border-white/5">
+                    <span className="text-slate-500 font-medium">유사도</span>
+                    <span
+                      className={cn(
+                        "font-medium",
+                        displayedCandidate.similarity >= 0.8
+                          ? "text-success"
+                          : displayedCandidate.similarity >= 0.6
+                            ? "text-warning"
+                            : "text-muted-foreground"
+                      )}
+                    >
+                      {(displayedCandidate.similarity * 100).toFixed(1)}%
+                    </span>
+                  </div>
+                )}
                 <div className="flex items-center justify-between text-sm py-3 border-b border-white/5">
                   <span className="text-slate-500 font-medium">좌표</span>
                   <span className="text-slate-200 font-mono text-xs">
@@ -349,8 +353,8 @@ export function CandidatePopup({
             </div>
           </div>
 
-          {/* 유사도 결과 섹션 (오른쪽 사이드바): 확장 모드일 때는 숨김 */}
-          {!isExpanded && (
+          {/* 과거 후보인 경우에만 유사도 결과 섹션(오른쪽 사이드바) 노출 */}
+          {!isExpanded && type === "past" && (
             <div className="w-[320px] bg-slate-900 border-l border-white/5 flex flex-col">
               <div className="p-6 border-b border-white/5">
                 <h3 className="text-sm font-bold text-white uppercase tracking-widest flex items-center gap-2">
