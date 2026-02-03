@@ -1,16 +1,5 @@
 from __future__ import annotations
 
-# Smoke runner (Windows-friendly).
-# Run:
-#   PYTHONPATH=. python hw_ai/tests/smoke/smoke_run.py
-#
-# What it does:
-#   1) Runs realtime inference and writes dets jsonl to outputs/fed_results
-#   2) Runs offline in-process pipeline from that jsonl into outputs/events
-#
-# NOTE:
-# - Designed to work without TensorRT / Jetson (Windows smoke safe).
-
 from pathlib import Path
 
 from hw_ai.federated.video_realtime import RealtimeVideoInferConfig, infer_video_realtime
@@ -27,6 +16,7 @@ def main() -> None:
         r = infer_video_realtime(
             RealtimeVideoInferConfig(seconds=10.0, fps=5.0),
             uri,
+            raw_text="",  # 빈 쿼리 = 전체 탐지
             ctx=ctx,
             out_path=out_jsonl,
         )
@@ -36,6 +26,7 @@ def main() -> None:
     o = infer_video_offline_from_jsonl(
         uri=uri,
         dets_jsonl=str(out_jsonl),
+        raw_text="",  # 빈 쿼리 = 전체 탐지
         seconds=10.0,
         fps=5.0,
         out_dir="outputs/events",

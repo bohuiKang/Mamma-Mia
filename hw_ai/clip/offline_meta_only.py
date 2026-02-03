@@ -103,7 +103,7 @@ def run_offline_meta_only_from_jsonl(
     *,
     uri: str,
     dets_jsonl: str,
-    cfg: OfflineMetaOnlyConfig,
+    cfg: OfflineMetaOnlyConfig, raw_text: str,
 ) -> Dict[str, Any]:
     """
     Offline meta-only pipeline (in-process):
@@ -219,6 +219,8 @@ def run_offline_meta_only_from_jsonl(
                             source_native_fps=float(native_fps),
                             source_start_frame_id=int(item.frame_id),
                             source_end_frame_id=int(item.frame_id),
+                            text_query=str(raw_text or ""),
+                            text_filter_enabled=((raw_text or "").strip() != ""),
                         )
 
                         writer.on_start(meta, pre_frames)

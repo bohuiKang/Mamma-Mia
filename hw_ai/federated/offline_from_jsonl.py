@@ -15,6 +15,7 @@ def infer_video_offline_from_jsonl(
     *,
     uri: str,
     dets_jsonl: str,
+    raw_text: str,
     seconds: float,
     fps: float,
     out_dir: str,
@@ -27,16 +28,7 @@ def infer_video_offline_from_jsonl(
     max_gap_ms: int = 1200,
     ctx: Optional[InferContext] = None,
 ) -> Dict[str, Any]:
-    """
-    In-process offline pipeline using realtime dets jsonl (NO YOLO).
-
-    NOTE:
-    - ctx(InferContext) is currently unused in jsonl-based offline flow
-    because detections are reused from input jsonl (YOLO not invoked).
-    - Reserved for future extensions (e.g., CLIP/Qwen or unified runtime handling).
-    - ctx is reserved for future (CLIP/Qwen policy), kept to match story6 surface.
-    """
-    _ = ctx  # reserved
+    _ = ctx
 
     cfg = OfflineMetaOnlyConfig(
         seconds=float(seconds),
@@ -55,6 +47,7 @@ def infer_video_offline_from_jsonl(
         uri=str(uri),
         dets_jsonl=str(dets_jsonl),
         cfg=cfg,
+        raw_text=str(raw_text),
     )
 
     return {
@@ -62,6 +55,7 @@ def infer_video_offline_from_jsonl(
         "pipeline": "offline_from_jsonl_in_process",
         "uri": str(uri),
         "dets_jsonl": str(dets_jsonl),
+        "raw_text": str(raw_text),
         "cfg": asdict(cfg),
         "result": res,
         "out_dir": str(out_dir),
