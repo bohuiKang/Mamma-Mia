@@ -7,7 +7,7 @@ python record_cam.py record --device /dev/video0 --root /mnt/cctv/cam01
 
 ## Run (extract)
 ```bash
-python record_cam.py extract --root /mnt/cctv/cam01 --cam-id cam01 \
+python record_cam.py extract --root /mnt/cctv/cam01 --cctv_id cam01 \
   --start "2026-01-28T10:00:00+09:00" --end "2026-01-28T10:03:00+09:00" \
   --out /tmp/out.mp4
 ```
