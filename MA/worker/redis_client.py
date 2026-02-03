@@ -1,5 +1,5 @@
 import redis
-from config import settings  # 설정 불러오기
+from ..config import settings  # 설정 불러오기
 
 # ✅ 운영용 Redis 클라이언트(전역 싱글톤)
 # - rd: Stream/Hash(text) 조회/수정용 (decode_responses=True => str)

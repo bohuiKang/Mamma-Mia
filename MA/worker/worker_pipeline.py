@@ -50,7 +50,7 @@ def process_one_event(*, siglip, reid, stream_name: str, msg_id: str, msg_data: 
             return True
 
         # ✅ 5단계: thumb 먼저 GET (clip은 통과 후에 GET)
-        img_binary = rd_bin.get(thumb_key.encode())
+        img_binary = rd_bin.get(thumb_key)  # ✅ [CHANGED] encode() 제거
         if not img_binary:
             print(f"   ⚠️ thumb missing => delete all keys: {thumb_key}")
             delete_event_keys(event_key, thumb_key, clip_key)
@@ -114,7 +114,7 @@ def process_one_event(*, siglip, reid, stream_name: str, msg_id: str, msg_data: 
         }
 
         # ✅ 6단계: clip 누락 정책 분기
-        clip_binary = rd_bin.get(clip_key.encode())
+        clip_binary = rd_bin.get(clip_key)  # ✅ [CHANGED] encode() 제거
         if not clip_binary:
             record_clip_status(event_key, clip_ok=False, reason="clip missing in redis")
             if bool(getattr(settings, "CLIP_REQUIRED", False)):

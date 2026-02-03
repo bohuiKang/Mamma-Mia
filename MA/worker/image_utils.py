@@ -6,6 +6,9 @@ def crop_image_from_bytes(image_bytes: bytes, bbox_list):
 
     - bbox_list: list[4] (x1,y1,x2,y2), 값은 float/str도 허용
     - 반환: cropped(BGR ndarray) or None
+
+    ✅ [CHANGED] 운영 로그 강화:
+    - 이미지 크기(w,h), 원본 bbox(raw), 클리핑 후 bbox(clipped), 실패 사유를 함께 출력
     """
     try:
         nparr = np.frombuffer(image_bytes, np.uint8)
@@ -18,24 +21,28 @@ def crop_image_from_bytes(image_bytes: bytes, bbox_list):
             print(f"   ❌ [Crop] invalid bbox format: {bbox_list!r}")
             return None
 
-        # 2) bbox 파싱: b"[x1,y1,x2,y2]" -> list[int]
+        # ✅ [CHANGED] 원본 bbox(raw) 값 보존 (로그용)
+        raw = bbox_list
+       
         x1, y1, x2, y2 = bbox_list
         x1, y1, x2, y2 = int(float(x1)), int(float(y1)), int(float(x2)), int(float(y2))
 
-        # 3) 좌표 유효성 검사 & 클리핑
+        # 좌표 유효성 검사 & 클리핑
         h, w = full_image.shape[:2]
         x1 = max(0, min(w, x1))
         x2 = max(0, min(w, x2))
         y1 = max(0, min(h, y1))
         y2 = max(0, min(h, y2))
         if x1 >= x2 or y1 >= y2:
-            print(f"   ❌ [Crop] invalid clipped bbox: {(x1, y1, x2, y2)}")
+            # ✅ [CHANGED] 원본/클리핑/크기 로그를 남김
+            print(f"   ❌ [Crop] invalid bbox after clip | img(w,h)=({w},{h}) raw={raw} clipped={(cx1,cy1,cx2,cy2)}")
             return None
 
-        # 4) Crop
+        # Crop
         cropped = full_image[y1:y2, x1:x2]
         if cropped.size == 0:
-            print("   ❌ [Crop] empty crop")
+            # ✅ [CHANGED] 원본/클리핑/크기 로그를 남김
+            print(f"   ❌ [Crop] empty crop | img(w,h)=({w},{h}) raw={raw} clipped={(cx1,cy1,cx2,cy2)}")
             return None
         return cropped
     

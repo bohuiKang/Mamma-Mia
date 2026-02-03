@@ -27,3 +27,32 @@ def readgroup_one(stream: str, group: str, consumer: str, block_ms: int, count: 
         print(f"   ⚠️ [XREADGROUP] failed stream={stream}: {e}")
         return []
 
+def get_delivery_count(stream: str, group: str, msg_id: str) -> int:
+    """✅ [CHANGED] Redis delivery count 조회 (XPENDING RANGE)
+    - 메시지가 pending에 있을 때: times_delivered 반환
+    - 없으면 0 반환
+    """
+    try:
+        rows = rd.xpending_range(stream, group, min=msg_id, max=msg_id, count=1)
+        if not rows:
+            return 0
+        row = rows[0]
+        return int(row.get("times_delivered", 0))
+    except Exception as e:
+        print(f"   ⚠️ [XPENDING] delivery count check failed: {e}")
+        return 0
+
+def push_to_dlq(dlq_stream: str, *, source_stream: str, group: str, msg_id: str, msg_data: dict, deliveries: int, reason: str):
+    """✅ [CHANGED] DLQ로 메시지 이동"""
+    try:
+        fields = dict(msg_data)
+        fields.update({
+            "dlq_source_stream": source_stream,
+            "dlq_source_group": group,
+            "dlq_source_msg_id": msg_id,
+            "dlq_deliveries": str(deliveries),
+            "dlq_reason": reason,
+        })
+        rd.xadd(dlq_stream, fields)
+    except Exception as e:
+        print(f"   ⚠️ [DLQ] push failed: {e}")

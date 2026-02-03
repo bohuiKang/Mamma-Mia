@@ -1,6 +1,6 @@
 import json
 import requests
-from config import settings  # 설정 불러오기
+from ..config import settings  # 설정 불러오기
 from .redis_policy import record_backend_attempt
 
 def send_to_backend(*, metadata: dict, event_uid: str, siglip_score: float, img_binary: bytes, clip_binary: bytes | None, ingest_ts_ms: int | None) -> bool:
