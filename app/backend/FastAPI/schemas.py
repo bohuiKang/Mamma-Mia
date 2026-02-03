@@ -252,4 +252,4 @@ class AdminUserCreate(BaseModel):
 class AdminUserUpdate(BaseModel):
     """관리자용 사용자 정보 수정 스키마"""
     roles: Optional[List[str]] = None
-    status: Optional[str] = None
+    is_active: Optional[bool] = None
