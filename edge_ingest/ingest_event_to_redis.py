@@ -63,17 +63,23 @@ def _select_stream(
 ) -> str:
     p = meta.get("priority", 0)
 
+    # string priority (future-proof)
     if isinstance(p, str):
-        if p.lower() in ("realtime", "rt", "live"):
+        s = p.strip().lower()
+        if s in ("realtime", "rt", "live"):
             return stream_rt
-        if p.lower() in ("past", "batch", "history"):
+        if s in ("past", "batch", "history"):
             return stream_past
         try:
-            p = int(p)
+            p = int(s)
         except Exception:
             p = 0
 
-    return stream_rt if int(p) == 1 else stream_past
+    # numeric priority: >= 1 => realtime
+    try:
+        return stream_rt if int(p) >= 1 else stream_past
+    except Exception:
+        return stream_past
 
 
 # ----------------------------
