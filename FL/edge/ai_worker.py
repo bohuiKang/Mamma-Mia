@@ -187,9 +187,9 @@ def preprocess_data(search_target, context):
             needs_yolo_processing = False # 플래그를 꺼서 while문 탈출
             context.close()
                                 
-        print("[SEARCH] YOLO 전처리 단계 종료.")
+    print("[SEARCH] YOLO 전처리 단계 종료.")
 
-        return search_target
+    return search_target
 
 
 if __name__ == "__main__":
@@ -240,8 +240,14 @@ if __name__ == "__main__":
                     print('[SEARCH] search_target_loaded')
             
             if search_target:
-                # infer_video_offline_from_jsonl(search_target[-1]) <- 완성되면 구현해서 필요한 데이터를 전달할 예정
-                search_target.pop()
+                data = search_target.pop()
+                infer_video_offline_from_jsonl(
+                    uri=data['source_path'],
+                    dets_jsonl=data['meta_json_path'],
+                    seconds=12.0,
+                    fps=10.0,
+                    out_dir="outputs/events",
+                    raw_text=data['raw_text'])
 
             else:
                 end_search(add_working=False)
