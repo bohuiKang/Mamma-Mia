@@ -1,15 +1,23 @@
 import time
-import json
 
-from worker.redis_client import rd, rd_bin
-from worker.image_utils import crop_image_from_bytes
-from worker.backend_sender import send_to_backend
-from worker.redis_policy import save_feature_vector
+from config import settings
+from .redis_client import rd as _rd, rd_bin as _rd_bin
+from .image_utils import crop_image_from_bytes
+from .backend_sender import send_to_backend
+from .redis_policy import save_feature_vector
 
-# 임계값 (기존 worker.py 상단 값 유지)
-SIGLIP_THRESHOLD = 0.3
 
-def process_one_message(siglip, reid, stream_name: str, stream_realtime: str, msg_id: str, msg_data: dict):
+def process_one_message(
+        siglip, 
+        reid, 
+        stream_name: str, 
+        stream_realtime: str, 
+        msg_id: str, 
+        msg_data: dict,
+        *,
+        rd=_rd,
+        rd_bin=_rd_bin,
+):
     """
     원본 worker.py의 메시지 1건 처리 로직을 함수로 분리한 것.
     (주석은 원본 위치의 의미를 유지하면서 함께 이동)
@@ -17,6 +25,9 @@ def process_one_message(siglip, reid, stream_name: str, stream_realtime: str, ms
     반환:
       - True: 정상 처리(또는 skip) 완료
       - False: 처리 중 예외 등으로 루프에서 재시도 성격이 필요한 경우
+
+    테스트 용이성을 위해 rd/rd_bin을 선택적으로 주입 가능하게 변경
+    - 기본값은 전역 클라이언트를 사용합니다(기존 동작 유지).
     """
     try:
         # - realtime stream이면 1
@@ -74,7 +85,7 @@ def process_one_message(siglip, reid, stream_name: str, stream_realtime: str, ms
 
         # 6) SigLIP 분석 (crop 이미지 사용)
         score = siglip.predict(cropped_img, english_query)
-        if score < SIGLIP_THRESHOLD:
+        if score < float(settings.SIGLIP_THRESHOLD):
             print(f"   ❌ 점수 미달 ({score:.4f}). Skip.")
             return True
 

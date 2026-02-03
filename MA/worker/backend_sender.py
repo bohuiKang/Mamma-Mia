@@ -27,7 +27,12 @@ def send_to_backend(metadata, event_uid, score, img_binary, clip_binary=None, re
         files["web_clip_path"] = (f"{event_uid}.mp4", clip_binary, "video/mp4")
 
     try:
-        response = requests.post(settings.BACKEND_URL, data=payload, files=files, timeout=5)
+        response = requests.post(
+            settings.BACKEND_URL, 
+            data=payload, 
+            files=files, 
+            timeout=float(settings.BACKEND_TIMEOUT_SEC),
+        )
         if response.status_code == 200:
             print(f"   📡 [Backend] 전송 성공: {event_uid}")
         else:

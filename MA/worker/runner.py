@@ -4,16 +4,16 @@ from siglip import SigLIPFilter
 from reid import ReIDExtractor
 from config import settings  # 설정 불러오기
 
-from worker.stream_group import read_one_with_priority
-from worker.worker_pipeline import process_one_message
+from .stream_group import read_one_with_priority
+from .worker_pipeline import process_one_message
 
 def start_worker():
     # 1) 모델 초기화 (프로세스 시작 시 1회)
     siglip = SigLIPFilter(settings.SIGLIP_MODEL_PATH, device_id=0)
     reid = ReIDExtractor(settings.REID_WEIGHTS_PATH)
 
-    STREAM_REALTIME = "stream:task:realtime"
-    STREAM_PAST = "stream:task:past"
+    STREAM_REALTIME = settings.STREAM_REALTIME
+    STREAM_PAST = settings.STREAM_PAST
 
     # Stream ID 초기화: "$"는 "지금부터 들어오는 신규 메시지만"
     last_ids = {STREAM_REALTIME: "$", STREAM_PAST: "$"}

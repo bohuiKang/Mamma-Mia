@@ -1,8 +1,8 @@
-from worker.redis_client import rd
+from .redis_client import rd
 
 def read_one_with_priority(stream_realtime: str, stream_past: str, last_ids: dict):
     """
-    ✅ 현재 코드는 XREAD 기반 우선순위 소비 구조이다.
+    ✅ 원본 worker.py의 XREAD 기반 우선순위 소비 구조를 그대로 유지합니다.
     - realtime을 짧게 block 해서 먼저 확인
     - 비어 있으면 past를 더 길게 기다림
 

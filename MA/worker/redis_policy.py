@@ -1,4 +1,4 @@
-from worker.redis_client import rd, rd_bin
+from .redis_client import rd, rd_bin
 
 def save_feature_vector(redis_img_key: str, vector_bytes: bytes, ttl_sec: int):
     """
