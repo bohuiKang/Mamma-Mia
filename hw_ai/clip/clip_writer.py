@@ -178,10 +178,14 @@ class EventClipSession:
 
             # msec (rebuild key) with fallback
             msec = _to_msec(it, fallback_fps=float(self.meta.source_native_fps or 0.0))
-            if self._first_msec is None and msec >= 0:
-                self._first_msec = msec
             if msec >= 0:
-                self._last_msec = msec
+                if self._first_msec is None:
+                    self._first_msec = msec
+                    self._last_msec = msec
+                else:
+                    # src_pos_msec may be non-monotonic; keep min/max
+                    self._first_msec = min(self._first_msec, msec)
+                    self._last_msec = max(self._last_msec, msec)
 
             self._ensure_writer(it.frame_bgr)
             self._vw.write(it.frame_bgr)
@@ -221,6 +225,10 @@ class EventClipSession:
         # clip window in source timeline (msec)
         self.meta.clip_start_time = int(self.meta.source_window_start_msec)
         self.meta.clip_end_time = int(self.meta.source_window_end_msec)
+
+        # final guard: swap if inverted
+        if self.meta.clip_start_time >= 0 and self.meta.clip_end_time >= 0 and self.meta.clip_end_time < self.meta.clip_start_time:
+            self.meta.clip_start_time, self.meta.clip_end_time = self.meta.clip_end_time, self.meta.clip_start_time
 
         # duration_sec (nullable)
         cs = int(self.meta.clip_start_time or -1)
