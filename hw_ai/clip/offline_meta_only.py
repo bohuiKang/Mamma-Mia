@@ -245,7 +245,7 @@ def run_offline_meta_only_from_jsonl(
                         meta = ClipMeta(
                             event_id=e.event_id,
                             track_id=e.track_id,
-                            camera_id=str(cfg.camera_id),
+                            cctv_id=str(cfg.camera_id),
                             search_id=str(cfg.search_id),
                             priority=int(cfg.priority),
 
@@ -261,11 +261,11 @@ def run_offline_meta_only_from_jsonl(
                             score=e.score,
                             cls=e.cls,
 
-                            source_uri=str(uri),
+                            source_path=str(uri),
                             source_native_fps=float(native_fps),
                             source_start_frame_id=int(item.frame_id),
                             source_end_frame_id=int(item.frame_id),
-                            text_query=str(raw_text or ""),
+                            raw_text=str(raw_text or ""),
                             text_filter_enabled=((raw_text or "").strip() != ""),
                             text_raw=float((match_scores or {}).get(int(e.track_id), 0.0)) if use_text else 0.0,
                             text_ema=float((match_scores or {}).get(int(e.track_id), 0.0)) if use_text else 0.0,
@@ -306,7 +306,7 @@ def run_offline_meta_only_from_jsonl(
             "seconds": float(cfg.seconds),
             "fps": float(cfg.fps),
             "out_dir": str(cfg.out_dir),
-            "camera_id": str(cfg.camera_id),
+            "cctv_id": str(cfg.camera_id),
             "search_id": str(cfg.search_id),
             "priority": int(cfg.priority),
             "pre_ms": int(cfg.pre_ms),

@@ -41,22 +41,22 @@ def prepare_meta_for_redis(meta: Dict[str, Any]) -> Dict[str, str]:
     """
     - image_path / video_path 는 **원본 파일시스템 경로 유지**
     - Redis 저장용 바이너리 key(ref)는 별도 필드로 분리
-      * redis_image_ref / redis_video_ref (권장)
-      * image_ref / video_ref (기존 호환 유지용 alias)
+      * redis_image_path / redis_video_path (권장)
+      * image_path / video_path (기존 호환 유지용 alias)
     - Redis Hash 저장용(str)으로 변환
     """
     event_id = meta["event_id"]
 
-    redis_image_ref = f"eventbin:{event_id}:thumb"
-    redis_video_ref = f"eventbin:{event_id}:clip"
+    redis_image_path = f"eventbin:{event_id}:thumb"
+    redis_video_path = f"eventbin:{event_id}:clip"
 
     # 원본 경로는 유지하고, ref는 별도 필드로 분리
-    meta["redis_image_ref"] = redis_image_ref
-    meta["redis_video_ref"] = redis_video_ref
+    meta["redis_image_path"] = redis_image_path
+    meta["redis_video_path"] = redis_video_path
 
     # 기존 필드명도 유지(이미 사용하는 소비자가 있을 수 있으니 alias)
-    meta["image_ref"] = redis_image_ref
-    meta["video_ref"] = redis_video_ref
+    meta["image_path"] = redis_image_path
+    meta["video_path"] = redis_video_path
 
     out: Dict[str, str] = {}
     for k, v in meta.items():
@@ -119,7 +119,7 @@ def ingest_event_dir(
             stream_key,
             {
                 "event_id": event_id,
-                "camera_id": meta.get("camera_id", ""),
+                "cctv_id": meta.get("cctv_id", ""),
                 "priority": meta.get("priority", 0),
                 "schema_version": meta.get("schema_version", "v1"),
                 "ingest_ts_ms": now_ms,

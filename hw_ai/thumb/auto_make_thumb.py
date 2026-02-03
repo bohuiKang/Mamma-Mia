@@ -29,12 +29,12 @@ def try_make_thumb_and_patch_meta(event_dir: str):
         # 3) meta.json patch
         if meta_fp.exists():
             meta = json.loads(meta_fp.read_text(encoding="utf-8"))
-            meta["image_ref"] = str(thumb_fp)
+            meta["image_path"] = str(thumb_fp)
             meta_fp.write_text(
                 json.dumps(meta, ensure_ascii=False, indent=2),
                 encoding="utf-8",
             )
-            log.info("thumb created & image_ref patched")
+            log.info("thumb created & image_path patched")
         else:
             log.warning("meta.json missing: %s", meta_fp)
 

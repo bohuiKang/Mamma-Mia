@@ -19,9 +19,9 @@ class HttpUploaderConfig:
 
 
 def _build_event_uid(meta: Dict[str, Any]) -> str:
-    camera_id = str(meta.get("camera_id", "") or "")
+    cctv_id = str(meta.get("cctv_id", "") or "")
     event_id = str(meta.get("event_id", "") or "")
-    return f"{camera_id}:{event_id}"
+    return f"{cctv_id}:{event_id}"
 
 
 class HttpUploader:
