@@ -9,6 +9,8 @@ import type {
   Candidate,
 } from "./types";
 
+export type { Candidate, CCTVCamera, CircleSelection, SearchHistory };
+
 // Demo CCTV cameras (Synced with actual DB records)
 export const DEMO_CAMERAS: CCTVCamera[] = [
   { id: "CAM01", name: "정문 입구 CCTV", x_pos: 15.50, y_pos: 45.20, status: "online", location_name: "본관 1층 정문" },
@@ -53,7 +55,7 @@ interface SearchStore {
   selectAllCctv: () => void;
   deselectAllCctv: () => void;
   startSearch: () => Promise<string | void>;
-  stopSearch: () => void;
+  stopSearch: (searchId?: string) => Promise<void>;
   addRealtimeCandidate: (candidate: Candidate) => void;
   setPastCandidates: (candidates: Candidate[]) => void;
   addPastCandidate: (candidate: Candidate) => void;
@@ -231,13 +233,14 @@ export const useSearchStore = create<SearchStore>()(
         }
       },
 
-      stopSearch: async () => {
+      stopSearch: async (searchId?: string) => {
         const state = get();
+        const targetId = searchId || state.currentSearchId;
         try {
           const { default: api } = await import("@/lib/api");
-          if (state.currentSearchId) {
+          if (targetId) {
             await api.post("/api/v1/search/stop", {
-              search_id: state.currentSearchId
+              search_id: targetId
             });
           }
         } catch (error) {
@@ -267,7 +270,7 @@ export const useSearchStore = create<SearchStore>()(
       fetchPastCandidates: async (searchId) => {
         try {
           const { default: api } = await import("@/lib/api");
-          const response: any = await api.get(`/api/v1/search/candidates/${searchId}`);
+          const response: any = await api.get(`/api/v1/search/${searchId}/candidates`);
           if (Array.isArray(response)) {
             const API_BASE = process.env.NEXT_PUBLIC_API_BASE || '';
 
@@ -281,19 +284,22 @@ export const useSearchStore = create<SearchStore>()(
 
               const displayCameraName = item.cctv?.name || item.cctv_id || "알 수 없는 카메라";
 
+              // [사용자 요청 반영] DB의 clip_start_time을 목록에 노출할 시간으로 매칭
+              const actualTime = firstClip?.clip_start_time || item.seen_at;
+
               return {
                 id: item.event_uid,
                 dbId: item.id,
                 cameraId: item.cctv_id,
                 cameraName: displayCameraName,
-                timestampIso: item.seen_at,
+                timestampIso: actualTime,
                 similarity: item.siglip_score ?? 0,
-                thumbnailUrl: thumbnailPath ? (thumbnailPath.startsWith("/storage") ? `${API_BASE}${thumbnailPath}` : thumbnailPath) : "/api/placeholder/120/80",
+                thumbnailUrl: thumbnailPath ? (thumbnailPath.startsWith("/storage") ? `${API_BASE}${thumbnailPath}` : thumbnailPath) : "https://placehold.co/400x225?text=No+Thumbnail",
                 videoUrl: videoPath ? (videoPath.startsWith("/storage") ? `${API_BASE}${videoPath}` : videoPath) : undefined,
-                clipRange: firstClip ? {
-                  startIso: firstClip.clip_start_time || item.seen_at,
-                  endIso: firstClip.clip_end_time || item.seen_at
-                } : { startIso: item.seen_at, endIso: item.seen_at },
+                clipRange: {
+                  startIso: actualTime,
+                  endIso: firstClip?.clip_end_time || item.seen_at
+                },
                 duration: firstClip?.duration_sec
               };
             });
