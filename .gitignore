@@ -176,3 +176,5 @@ outputs/
 yolov8n*.pt
 __pycache__/
 *.pyc
+# local outputs (dataset/debug)
+output/

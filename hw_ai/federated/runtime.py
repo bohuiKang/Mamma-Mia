@@ -7,6 +7,7 @@ import gc
 import torch
 
 from hw_ai.detect.yolo_runner import YoloRunner, YoloConfig
+from hw_ai.vision.clip_matcher import ClipMatcher, ClipConfig as ClipModelConfig
 
 
 class InferContext:
@@ -21,8 +22,9 @@ class InferContext:
     def __init__(self) -> None:
         self._yolo: Optional[YoloRunner] = None
         self._yolo_sig: Optional[Dict[str, Any]] = None
-        self._clip = None
-        self._clip_sig = None
+
+        self._clip: Optional[ClipMatcher] = None
+        self._clip_sig: Optional[Dict[str, Any]] = None
 
     # ---- context manager ----
     def __enter__(self) -> "InferContext":
@@ -32,7 +34,6 @@ class InferContext:
         self.close()
 
     def close(self) -> None:
-        # best-effort release hooks (if runners provide them later)
         if self._yolo is not None:
             del self._yolo
             del self._yolo_sig
@@ -46,12 +47,14 @@ class InferContext:
             self._clip_sig = None
 
         gc.collect()
-        torch.cuda.empty_cache()
+        try:
+            torch.cuda.empty_cache()
+        except Exception:
+            pass
 
     # ---- YOLO cache ----
     def get_yolo(self, cfg: YoloConfig) -> YoloRunner:
         sig = asdict(cfg)
-
         if self._yolo is not None and self._yolo_sig == sig:
             return self._yolo
 
@@ -59,7 +62,18 @@ class InferContext:
         self._yolo = YoloRunner(cfg)
         self._yolo_sig = sig
         return self._yolo
-    
+
     # ---- CLIP cache ----
-    def get_CLIP(self, cfg):
-        pass
+    def get_clip(self, cfg: ClipModelConfig) -> ClipMatcher:
+        sig = asdict(cfg)
+        if self._clip is not None and self._clip_sig == sig:
+            return self._clip
+
+        print("[InferContext] loading CLIP model")
+        self._clip = ClipMatcher(cfg)
+        try:
+            self._clip.warmup()
+        except Exception:
+            pass
+        self._clip_sig = sig
+        return self._clip

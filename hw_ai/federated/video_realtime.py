@@ -39,7 +39,7 @@ def _jsonable(x: Any) -> Any:
         pass
 
     try:
-        import numpy as np  # type: ignore
+        import numpy as np
         if isinstance(x, (np.integer, np.floating)):
             return x.item()
         if isinstance(x, np.ndarray):
@@ -62,6 +62,7 @@ def infer_video_realtime(
     cfg: RealtimeVideoInferConfig,
     uri: str,
     *,
+    raw_text: str,
     ctx: Optional[InferContext] = None,
     out_path: Path = Path("outputs/fed_results/realtime_video_results.jsonl"),
 ) -> Dict[str, Any]:
@@ -96,9 +97,6 @@ def infer_video_realtime(
         n_dets = 0
         t0 = time.time()
 
-        largest_conf = None # frame: bgr_img, dets: dets
-        smallest_conf = None # frame: bgr_img, dets: dets
-
         with out_path.open("w", encoding="utf-8") as f:
             for pkt in src.packets():
                 frame = getattr(pkt, "frame_bgr", None)
@@ -108,27 +106,11 @@ def infer_video_realtime(
                 dets = yolo.detect_person(frame)
                 dets_j = _jsonable(dets)
 
-                if frame is not None:
-                    scores = [d.score for d in dets]
-                    if scores:
-                        max_score = max(scores)
-
-                        # [CASE 0] 애매한 데이터가 분포되어 있음
-                        if any(0.3 < s < 0.8 for s in scores):
-                            pass
-
-                        # [CASE 1] 클린 데이터 (특정 탐지 결과가 0.8 이상인 확실한 사진)
-                        elif any(s > 0.8 for s in scores) and (largest_conf is None or max_score > largest_conf['max_score']):
-                            largest_conf = {"frame": frame.copy(), "dets": dets, "max_score": max_score}
-
-                        # [CASE 2] 확실한 배경 (가장 높은 점수조차 0.3 미만인 경우)
-                        elif smallest_conf is None or max_score < smallest_conf['max_score']:
-                            smallest_conf = {"frame": frame.copy(), "dets": dets, "max_score": max_score}
-
                 rec = {
                     "ok": True,
                     "pipeline": "realtime_video_yolo",
                     "uri": uri,
+                    "raw_text": str(raw_text),
                     "ts_ms": int(time.time() * 1000),
                     "frame_id": getattr(pkt, "frame_id", None),
                     "src_pos_msec": getattr(pkt, "src_pos_msec", None),
@@ -146,40 +128,11 @@ def infer_video_realtime(
                 if n_frames >= max_frames:
                     break
 
-        # 저장할 폴더 생성
-        save_dir = os.path.join("output", "dataset")
-        jpg_dir = os.path.join(save_dir, "images")
-        txt_dir = os.path.join(save_dir, "labels")
-        os.makedirs(jpg_dir, exist_ok=True)
-        os.makedirs(txt_dir, exist_ok=True)
-
-        # 1. 고품질 데이터(Positive) 저장
-        if largest_conf is not None:
-            t = int(time.time())
-            img_name = f"pos_{t}.jpg"
-            label_name = f"pos_{t}.txt"
-
-            cv2.imwrite(os.path.join(jpg_dir, img_name), largest_conf['frame'])
-            with open(os.path.join(txt_dir, label_name), "w") as f:
-                for det in largest_conf['dets']:
-                    # det가 [cls, x, y, w, h] 형태라고 가정
-                    if det.score > 0.8:
-                        f.write(f"{det.cls} {det.xywhn_x:.6f} {det.xywhn_y:.6f} {det.xywhn_w:.6f} {det.xywhn_h:.6f}\n")
-
-        # 2. 확실한 배경(Negative) 저장
-        if smallest_conf is not None:
-            t = int(time.time())
-            img_name = f"neg_{t}.jpg"
-            label_name = f"neg_{t}.txt"
-
-            cv2.imwrite(os.path.join(jpg_dir, img_name), smallest_conf['frame'])
-            with open(os.path.join(txt_dir, label_name), "w") as f:
-                f.write("")
-
         return {
             "ok": True,
             "pipeline": "realtime_video_yolo",
             "uri": uri,
+            "raw_text": str(raw_text),
             "cfg": asdict(cfg),
             "num_frames": n_frames,
             "num_dets_total": n_dets,

@@ -13,6 +13,10 @@ from hw_ai.event.event_selector import EventSelector, EventConfig
 from hw_ai.clip.ring_buffer import RingBuffer, FrameItem
 from hw_ai.clip.clip_writer import ClipConfig, ClipMeta, EventClipWriter
 
+from hw_ai.vision.clip_matcher import ClipMatcher, ClipConfig as ClipModelConfig
+from hw_ai.vision.track_text_scorer import TrackTextScorer
+
+
 
 def _get_native_fps(uri: str) -> float:
     cap = cv2.VideoCapture(uri)
@@ -73,6 +77,10 @@ def _to_det_list(dets_any: Any) -> List[Det]:
                         y2=float(d.get("y2", 0.0)),
                         score=float(d.get("score", 0.0)),
                         cls=int(d.get("cls", 0)),
+                        xywhn_x=float(d.get("xywhn_x", 0.0)),
+                        xywhn_y=float(d.get("xywhn_y", 0.0)),
+                        xywhn_w=float(d.get("xywhn_w", 0.0)),
+                        xywhn_h=float(d.get("xywhn_h", 0.0)),
                     )
                 )
     return out
@@ -103,7 +111,7 @@ def run_offline_meta_only_from_jsonl(
     *,
     uri: str,
     dets_jsonl: str,
-    cfg: OfflineMetaOnlyConfig,
+    cfg: OfflineMetaOnlyConfig, raw_text: str,
 ) -> Dict[str, Any]:
     """
     Offline meta-only pipeline (in-process):
@@ -126,6 +134,18 @@ def run_offline_meta_only_from_jsonl(
     bt = ByteTrackSV(ByteTrackConfig(fps=float(cfg.fps)))
     sel = EventSelector(EventConfig(min_hits=int(cfg.min_hits), max_gap_ms=int(cfg.max_gap_ms)))
 
+    q = (raw_text or "").strip()
+    use_text = (q != "")
+    clipm = None
+    txts = None
+    scorer = None
+    if use_text:
+        clipm = ClipMatcher(ClipModelConfig())
+        clipm.warmup()
+        txts = [q]
+        scorer = TrackTextScorer()
+
+
     ring = RingBuffer(keep_ms=int(cfg.pre_ms))
     writer = EventClipWriter(
         ClipConfig(out_dir=str(cfg.out_dir), pre_ms=int(cfg.pre_ms), post_ms=int(cfg.post_ms), fps=float(cfg.fps))
@@ -141,6 +161,9 @@ def run_offline_meta_only_from_jsonl(
     max_frames = max(1, int(float(cfg.seconds) * float(cfg.fps)))
     base_ts = None
     last_ts = -1
+
+    step_ms = int(1000.0 / float(cfg.fps))
+
 
     n_frames = 0
     n_events = 0
@@ -187,7 +210,30 @@ def run_offline_meta_only_from_jsonl(
                 dets = _to_det_list(dets_any)  # ✅ dict/list -> List[Det]
                 tracks = bt.update(dets)
 
-                events = sel.update(ts_ms, tracks, match_scores=None)
+                match_scores = None
+                if use_text and clipm is not None and txts is not None and scorer is not None:
+                    ms = {}
+                    for t in tracks:
+                        tid = int(getattr(t, "track_id", -1) or -1)
+                        if tid < 0:
+                            continue
+                        x1 = int(max(0, getattr(t, "x1", 0.0)))
+                        y1 = int(max(0, getattr(t, "y1", 0.0)))
+                        x2 = int(min(frame_bgr.shape[1], getattr(t, "x2", 0.0)))
+                        y2 = int(min(frame_bgr.shape[0], getattr(t, "y2", 0.0)))
+                        if x2 <= x1 or y2 <= y1:
+                            continue
+                        crop = frame_bgr[y1:y2, x1:x2]
+                        try:
+                            _, raw = clipm.best(crop, txts)
+                        except Exception:
+                            continue
+                        st = scorer.update(tid, float(raw))
+                        ms[tid] = float(st.match_score)
+                    scorer.gc()
+                    match_scores = ms
+
+                events = sel.update(ts_ms, tracks, match_scores=match_scores)
 
                 for eid in list(active_ids):
                     writer.on_frame(eid, item)
@@ -219,6 +265,12 @@ def run_offline_meta_only_from_jsonl(
                             source_native_fps=float(native_fps),
                             source_start_frame_id=int(item.frame_id),
                             source_end_frame_id=int(item.frame_id),
+                            text_query=str(raw_text or ""),
+                            text_filter_enabled=((raw_text or "").strip() != ""),
+                            text_raw=float((match_scores or {}).get(int(e.track_id), 0.0)) if use_text else 0.0,
+                            text_ema=float((match_scores or {}).get(int(e.track_id), 0.0)) if use_text else 0.0,
+                            text_passed=bool(use_text and float((match_scores or {}).get(int(e.track_id), 0.0)) >= sel.cfg.match_threshold),
+
                         )
 
                         writer.on_start(meta, pre_frames)
