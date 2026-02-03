@@ -82,6 +82,19 @@ AI 엔진이 분석 중 객체를 발견했을 때 백엔드에 결과를 전송
 - **이미지**: `storage/candidates/{search_id}/images/{event_uid}.jpg`
 - **영상**: `storage/candidates/{search_id}/clips/{event_uid}.mp4`
 
+### 3.3 탐색 종료 알림 (Search Completion)
+AI 엔진이 해당 세션의 모든 분석(과거 및 실시간)을 마쳤을 때 호출합니다. 백엔드는 이를 수신하여 프론트엔드에 정렬 트리거를 보냅니다.
+
+- **URL**: `POST /api/v1/search/callback/complete`
+- **Content-Type**: `application/json`
+- **Request Body**:
+  ```json
+  {
+    "search_id": "search-uuid-1234",
+    "complete": true
+  }
+  ```
+
 ---
 
 ## 4. 실시간 알림 (WebSocket)

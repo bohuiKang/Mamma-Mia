@@ -1,6 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect, File, UploadFile, Form
 from sqlmodel import Session, select
-from typing import List, Optional
+from typing import List, Optional, Dict
 import os
 import uuid
 import anyio
@@ -9,43 +9,60 @@ from datetime import datetime, timedelta
 
 from database import get_session
 from models import SearchSession, AuditLog, User, Candidate, CandidateImage, CandidateClip, CCTV, RealtimeCandidate
-from schemas import SearchSessionRead, SearchCreate, SearchStartRequest, AICallbackRequest, CandidateRead, CCTVRead
+from schemas import SearchSessionRead, SearchCreate, SearchStartRequest, AICallbackRequest, CandidateRead, CCTVRead, SearchCompleteRequest
 from dependencies import get_current_user
 
 router = APIRouter()
 
-# --- WebSocket 연결 관리 ---
+# --- WebSocket 실시간 통신 관리 ---
 class ConnectionManager:
-    """프론트엔드 실시간 알림을 위한 웹소켓 매니저 클래스"""
+    """
+    프론트엔드 클라이언트와의 실시간 웹소켓 연결을 관리하는 클래스입니다.
+    보안을 위해 search_id별로 연결을 관리하며, 해당 탐색 세션의 참가자에게만 데이터를 전송합니다.
+    """
     def __init__(self):
-        self.active_connections: List[WebSocket] = []
+        # search_id를 키로 하고, 해당 세션에 연결된 웹소켓 리스트를 값으로 가지는 딕셔너리
+        self.active_connections: Dict[str, List[WebSocket]] = {}
 
-    async def connect(self, websocket: WebSocket):
-        """새로운 웹소켓 연결 수락 및 저장"""
+    async def connect(self, websocket: WebSocket, search_id: str):
+        """새로운 웹소켓 연결을 수락하고 특정 search_id 그룹에 추가합니다."""
         await websocket.accept()
-        self.active_connections.append(websocket)
+        if search_id not in self.active_connections:
+            self.active_connections[search_id] = []
+        self.active_connections[search_id].append(websocket)
 
-    def disconnect(self, websocket: WebSocket):
-        """연결 종료 시 목록에서 삭제"""
-        self.active_connections.remove(websocket)
+    def disconnect(self, websocket: WebSocket, search_id: str):
+        """연결이 끊긴 웹소켓을 해당 search_id 그룹에서 제거합니다."""
+        if search_id in self.active_connections:
+            self.active_connections[search_id].remove(websocket)
+            # 해당 세션에 연결된 클라이언트가 없으면 키 삭제
+            if not self.active_connections[search_id]:
+                del self.active_connections[search_id]
 
-    async def broadcast(self, message: dict):
-        """연결된 모든 클라이언트에게 데이터 전송 (브로드캐스트)"""
-        for connection in self.active_connections:
-            try: await connection.send_json(message)
-            except: pass
+    async def broadcast(self, message: dict, search_id: str):
+        """
+        특정 search_id에 연결된 모든 클라이언트에게 JSON 메시지를 전송합니다.
+        다른 사용자의 탐색 결과가 유출되지 않도록 대상 세션을 검증합니다.
+        """
+        if search_id in self.active_connections:
+            for connection in self.active_connections[search_id]:
+                try: await connection.send_json(message)
+                except: pass
 
 manager = ConnectionManager()
 
-@router.websocket("/ws")
-async def websocket_endpoint(websocket: WebSocket):
-    """웹소켓 엔드포인트: 프론트엔드 접속 시 매니저에 등록"""
-    await manager.connect(websocket)
+@router.websocket("/ws/{search_id}")
+async def websocket_endpoint(websocket: WebSocket, search_id: str):
+    """
+    웹소켓 엔드포인트: 프론트엔드 브라우저가 특정 search_id를 경로에 포함하여 접속합니다.
+    (예: ws://localhost:8000/api/v1/search/ws/search-uuid-123)
+    """
+    await manager.connect(websocket, search_id)
     try:
         while True: 
             await websocket.receive_text()
     except WebSocketDisconnect:
-        manager.disconnect(websocket)
+        manager.disconnect(websocket, search_id)
 
 # --- 탐색 세션 관리 API ---
 
@@ -154,14 +171,46 @@ async def ai_callback(
     clip = CandidateClip(candidate_id=entry.id if cb.priority == 2 else None, realtime_candidate_id=entry.id if cb.priority == 1 else None, web_clip_path=vid_web, thumbnail_image_id=img.id, clip_start_time=st, clip_end_time=et, duration_sec=dur, priority=cb.priority)
     db.add(clip); db.commit()
 
+    # [실시간 알림 전송] 
+    # 특정 search_id 그룹에 있는 참가자들에게만 실시간 발견 정보를 브로드캐스트합니다.
     await manager.broadcast({
-        "type": "new_candidate", "priority": cb.priority, "search_id": cb.search_id, 
+        "type": "new_candidate",
+        "priority": cb.priority, 
+        "search_id": cb.search_id, 
         "candidate": {
-            "id": cb.event_uid, "dbId": entry.id, "cameraId": cb.cctv_id, "seen_at": discovery_time.isoformat(), 
-            "similarity": cb.siglip_score if cb.priority == 2 else 0, "thumbnailUrl": img_web, "videoUrl": vid_web, "duration": dur
+            "id": cb.event_uid, 
+            "dbId": entry.id, 
+            "cameraId": cb.cctv_id, 
+            "cameraName": cctv_record.name if cctv_record else cb.cctv_id,
+            "seen_at": discovery_time.isoformat(), 
+            "similarity": cb.siglip_score if cb.priority == 2 else 0, 
+            "thumbnailUrl": img_web, 
+            "videoUrl": vid_web, 
+            "duration": dur
         }
-    })
+    }, search_id=cb.search_id) # 대상 세션 지정
     return {"message": "Recorded", "id": entry.id}
+
+@router.post("/callback/complete", response_model=dict)
+async def search_complete_callback(cb: SearchCompleteRequest, db: Session = Depends(get_session)):
+    """
+    메인 AI가 특정 탐색 세션의 분석 종료를 알리는 콜백 API입니다.
+    종료 신호를 수신하면 즉시 웹소켓을 통해 프론트엔드에 알림을 보내어
+    정렬 UI 활성화 및 자동 정렬을 유도합니다.
+    """
+    session = db.exec(select(SearchSession).where(SearchSession.search_id == cb.search_id)).first()
+    if not session: raise HTTPException(status_code=404, detail="세션 없음")
+
+    if cb.complete:
+        # [탐색 종료 알림 브로드캐스트]
+        # 해당 세션 참여자들에게만 종료 신호를 보냅니다.
+        await manager.broadcast({
+            "type": "search_complete", 
+            "search_id": cb.search_id
+        }, search_id=cb.search_id)
+        return {"message": "Search completion broadcasted", "search_id": cb.search_id}
+    
+    return {"message": "No action taken", "search_id": cb.search_id}
 
 # --- 결과 조회 API ---
 

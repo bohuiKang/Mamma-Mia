@@ -25,7 +25,7 @@ import {
 import { cn } from "@/lib/utils";
 import { CandidatePopup } from "@/components/popup/candidate-popup";
 
-type SortOption = "similarity" | "time";
+type SortOption = "similarity" | "newest" | "oldest";
 
 interface PageProps {
     params: Promise<{ id: string }>;
@@ -43,11 +43,15 @@ export default function ResultsPage({ params }: PageProps) {
         useCurrentTime,
         selectedCctvIds,
         isSearching,
+        isExploring,
         realtimeCandidates,
         pastCandidates,
         currentSearchId,
         stopSearch,
         fetchPastCandidates,
+        addRealtimeCandidate,
+        addPastCandidate,
+        setIsExploring,
     } = useSearchStore();
 
     // Fetch candidates based on the ID from URL
@@ -72,17 +76,112 @@ export default function ResultsPage({ params }: PageProps) {
 
     const SIMILARITY_THRESHOLD = 0.6;
 
-    // 실시간 후보 수신 로직 시뮬레이션 코드 제거 (실제 서비스는 WebSocket 또는 API를 통해 수신함)
+    // [실시간 웹소켓 통신 설정 및 자동 재연결]
+    useEffect(() => {
+        if (!id) return;
 
-    // Sort candidates
+        let socket: WebSocket | null = null;
+        let reconnectTimeout: NodeJS.Timeout;
+        let reconnectAttempts = 0;
+        const maxReconnectDelay = 30000; // 최대 재연결 대기 시간 30초
+
+        const connect = () => {
+            const API_BASE = process.env.NEXT_PUBLIC_API_BASE || '';
+            let wsUrl = '';
+
+            // 보안 피드백 반영: URL 경로에 id를 포함하여 해당 세션의 데이터만 수신
+            if (API_BASE) {
+                wsUrl = API_BASE.replace(/^http/, 'ws') + `/api/v1/search/ws/${id}`;
+            } else {
+                const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+                wsUrl = `${protocol}//${window.location.host}/api/v1/search/ws/${id}`;
+            }
+
+            console.log(`Connecting to WebSocket: ${wsUrl}`);
+            socket = new WebSocket(wsUrl);
+
+            socket.onmessage = (event) => {
+                const data = JSON.parse(event.data);
+                if (data.search_id !== id) return;
+
+                if (data.type === 'new_candidate') {
+                    const item = data.candidate;
+                    const API_STORAGE_BASE = process.env.NEXT_PUBLIC_API_BASE || '';
+
+                    const mappedCandidate: Candidate = {
+                        id: item.id,
+                        dbId: item.dbId,
+                        cameraId: item.cameraId,
+                        cameraName: item.cameraName || item.cameraId,
+                        timestampIso: item.seen_at,
+                        similarity: item.similarity ?? 0,
+                        thumbnailUrl: item.thumbnailUrl ? (item.thumbnailUrl.startsWith('/storage') ? `${API_STORAGE_BASE}${item.thumbnailUrl}` : item.thumbnailUrl) : "/api/placeholder/120/80",
+                        videoUrl: item.videoUrl ? (item.videoUrl.startsWith('/storage') ? `${API_STORAGE_BASE}${item.videoUrl}` : item.videoUrl) : undefined,
+                        clipRange: { startIso: item.seen_at, endIso: item.seen_at },
+                        duration: item.duration
+                    };
+
+                    if (data.priority === 1) {
+                        addRealtimeCandidate(mappedCandidate);
+                    } else {
+                        addPastCandidate(mappedCandidate);
+                    }
+                } else if (data.type === 'search_complete') {
+                    console.log("실시간 수집 및 탐색 종료 신호 수신");
+                    setIsExploring(false);
+                    setSortBy("similarity");
+                }
+            };
+
+            socket.onopen = () => {
+                console.log("WebSocket connected");
+                reconnectAttempts = 0; // 연결 성공 시 재시도 횟수 초기화
+            };
+
+            socket.onclose = () => {
+                console.log("WebSocket disconnected");
+                // 지수 백오프 전략을 사용한 재연결 (1초, 2초, 4초... 최대 30초)
+                const delay = Math.min(1000 * Math.pow(2, reconnectAttempts), maxReconnectDelay);
+                console.log(`Attempting reconnect in ${delay}ms...`);
+                reconnectTimeout = setTimeout(() => {
+                    reconnectAttempts++;
+                    connect();
+                }, delay);
+            };
+
+            socket.onerror = (error) => {
+                console.error("WebSocket error:", error);
+                socket?.close();
+            };
+        };
+
+        connect();
+
+        return () => {
+            if (socket) {
+                socket.onclose = null; // 언마운트 시 자동 재연결 방지
+                socket.close();
+            }
+            clearTimeout(reconnectTimeout);
+        };
+    }, [id, addRealtimeCandidate, addPastCandidate, setIsExploring]);
+
+    // Sort candidates logic
     const sortCandidates = (candidates: Candidate[]) => {
+        // 탐색(exploring) 중일 때는 정렬하지 않고 들어온 순서대로(하단에 추가) 유지
+        if (isExploring) return candidates;
+
         return [...candidates].sort((a, b) => {
             if (sortBy === "similarity") {
                 return b.similarity - a.similarity;
             }
-            return (
-                new Date(b.timestampIso).getTime() - new Date(a.timestampIso).getTime()
-            );
+            if (sortBy === "newest") {
+                return new Date(b.timestampIso).getTime() - new Date(a.timestampIso).getTime();
+            }
+            if (sortBy === "oldest") {
+                return new Date(a.timestampIso).getTime() - new Date(b.timestampIso).getTime();
+            }
+            return 0;
         });
     };
 
@@ -248,22 +347,30 @@ export default function ResultsPage({ params }: PageProps) {
                         <div className="flex items-center gap-3">
                             {mounted && (
                                 <>
-                                    <span className="text-sm text-muted-foreground">
+                                    <span className="text-sm text-muted-foreground mr-1">
                                         {pastCandidates.length}건
                                     </span>
-                                    <Select
-                                        value={sortBy}
-                                        onValueChange={(v) => setSortBy(v as SortOption)}
-                                    >
-                                        <SelectTrigger className="w-32 h-8" aria-label="정렬 기준">
-                                            <SlidersHorizontal className="w-3 h-3 mr-1" />
-                                            <SelectValue />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value="similarity">유사도순</SelectItem>
-                                            <SelectItem value="time">시간순</SelectItem>
-                                        </SelectContent>
-                                    </Select>
+                                    {isExploring ? (
+                                        <div className="flex items-center gap-2 px-3 py-1 bg-muted rounded-md border border-border">
+                                            <div className="w-3 h-3 border-2 border-primary border-t-transparent rounded-full animate-spin" />
+                                            <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-widest">수집 중</span>
+                                        </div>
+                                    ) : (
+                                        <Select
+                                            value={sortBy}
+                                            onValueChange={(v) => setSortBy(v as SortOption)}
+                                        >
+                                            <SelectTrigger className="w-36 h-8" aria-label="정렬 기준">
+                                                <SlidersHorizontal className="w-3 h-3 mr-1" />
+                                                <SelectValue placeholder="정렬 방식" />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                <SelectItem value="similarity">정확도순</SelectItem>
+                                                <SelectItem value="newest">최신순</SelectItem>
+                                                <SelectItem value="oldest">과거순</SelectItem>
+                                            </SelectContent>
+                                        </Select>
+                                    )}
                                 </>
                             )}
                         </div>
