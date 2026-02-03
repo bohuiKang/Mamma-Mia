@@ -72,7 +72,7 @@ sqlite3 /mnt/ssd/cam01/metadata.sqlite3 \
 ```
 python3 record_cam.py \
   --device /dev/video0 \
-  --cam-id cam01 \
+  --cctv_id cam01 \
   --root /mnt/cctv/cam01 \
   --mode auto \
   --width 1920 --height 1080 --fps 15 \
