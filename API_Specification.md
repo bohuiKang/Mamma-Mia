@@ -117,8 +117,12 @@ AI 엔진이 분석 중 객체를 발견했을 때 백엔드에 결과를 전송
 - **Response**: `List[CandidateRead]` (CCTV 정보 및 이미지, 클립 경로 포함)
 
 ### 5.2 유사 객체(동선) 검색
-- **URL**: `GET /api/v1/search/candidates/similarity/{candidate_id}`
-- **설명**: AI 엔진에서 분석한 동일 인물(`person_uid` 기반)의 시간순 이동 경로를 반환합니다.
+- **URL**: `GET /api/v1/search/candidates/similarity/{db_id}`
+- **설명**: 특정 객체 선택 시 메인 AI 엔진에 실시간으로 질의하여 유사한 후보군 리스트를 반환합니다. 
+- **특징**: 
+    - DB의 `person_uid` 필드에 의존하지 않습니다.
+    - 백엔드는 메인 AI로부터 받은 결과를 별도 저장하지 않고 프론트엔드에 전달합니다.
+    - 실시간(Priority 1) 후보군은 유사도 검색 대상에서 제외됩니다.
 
 ---
 
