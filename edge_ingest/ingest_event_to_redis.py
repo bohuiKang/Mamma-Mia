@@ -11,6 +11,13 @@ import redis
 
 
 # ----------------------------
+# Stream constants
+# ----------------------------
+STREAM_REALTIME_DEFAULT = "stream:event:realtime"
+STREAM_PAST_DEFAULT = "stream:event:past"
+
+
+# ----------------------------
 # Redis 연결
 # ----------------------------
 def create_redis_client(
@@ -35,28 +42,67 @@ def create_redis_client(
 
 
 # ----------------------------
+# Helpers
+# ----------------------------
+def _get_cctv_id(meta: Dict[str, Any]) -> str:
+    v = meta.get("cctv_id") or meta.get("cctv_id")
+    if not v:
+        raise KeyError("meta must include cctv_id (or legacy cctv_id)")
+    return str(v)
+
+
+def _build_event_uid(cctv_id: str, event_id: str) -> str:
+    return f"{cctv_id}_{event_id}"
+
+
+def _select_stream(
+    meta: Dict[str, Any],
+    *,
+    stream_rt: str,
+    stream_past: str,
+) -> str:
+    p = meta.get("priority", 0)
+
+    # string priority (future-proof)
+    if isinstance(p, str):
+        s = p.strip().lower()
+        if s in ("realtime", "rt", "live"):
+            return stream_rt
+        if s in ("past", "batch", "history"):
+            return stream_past
+        try:
+            p = int(s)
+        except Exception:
+            p = 0
+
+    # numeric priority: >= 1 => realtime
+    try:
+        return stream_rt if int(p) >= 1 else stream_past
+    except Exception:
+        return stream_past
+
+
+# ----------------------------
 # Meta 변환 (Redis 기준 ref 주입)
 # ----------------------------
 def prepare_meta_for_redis(meta: Dict[str, Any]) -> Dict[str, str]:
     """
     - image_path / video_path 는 **원본 파일시스템 경로 유지**
     - Redis 저장용 바이너리 key(ref)는 별도 필드로 분리
-      * redis_image_path / redis_video_path (권장)
-      * image_path / video_path (기존 호환 유지용 alias)
     - Redis Hash 저장용(str)으로 변환
     """
     event_id = meta["event_id"]
+    cctv_id = _get_cctv_id(meta)
+    event_uid = _build_event_uid(cctv_id, event_id)
 
-    redis_image_path = f"eventbin:{event_id}:thumb"
-    redis_video_path = f"eventbin:{event_id}:clip"
+    redis_image_path = f"eventbin:{event_uid}:thumb"
+    redis_video_path = f"eventbin:{event_uid}:clip"
 
-    # 원본 경로는 유지하고, ref는 별도 필드로 분리
+    meta["event_uid"] = event_uid
     meta["redis_image_path"] = redis_image_path
     meta["redis_video_path"] = redis_video_path
 
-    # 기존 필드명도 유지(이미 사용하는 소비자가 있을 수 있으니 alias)
-    meta["image_path"] = redis_image_path
-    meta["video_path"] = redis_video_path
+    # 기존 호환 alias
 
     out: Dict[str, str] = {}
     for k, v in meta.items():
@@ -76,7 +122,8 @@ def ingest_event_dir(
     event_dir: Path,
     r: redis.Redis,
     ttl_sec: int,
-    stream_key: str = "events",
+    stream_realtime: str = STREAM_REALTIME_DEFAULT,
+    stream_past: str = STREAM_PAST_DEFAULT,
 ) -> None:
     meta_path = event_dir / "meta.json"
     thumb_path = event_dir / "thumb.jpg"
@@ -90,16 +137,17 @@ def ingest_event_dir(
         raise FileNotFoundError(clip_path)
 
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
-    event_id = meta["event_id"]
 
-    # 바이너리 로드
+    event_id = meta["event_id"]
+    cctv_id = _get_cctv_id(meta)
+    event_uid = _build_event_uid(cctv_id, event_id)
+
     thumb_bytes = thumb_path.read_bytes()
     clip_bytes = clip_path.read_bytes()
 
-    # Redis key
-    k_hash = f"event:{event_id}".encode()
-    k_thumb = f"eventbin:{event_id}:thumb".encode()
-    k_clip = f"eventbin:{event_id}:clip".encode()
+    k_hash = f"event:{event_uid}".encode()
+    k_thumb = f"eventbin:{event_uid}:thumb".encode()
+    k_clip = f"eventbin:{event_uid}:clip".encode()
 
     now_ms = int(time.time() * 1000)
 
@@ -107,9 +155,12 @@ def ingest_event_dir(
     meta_for_redis["ingest_ts_ms"] = str(now_ms)
     meta_for_redis["status"] = "ingested"
 
-    # ----------------------------
-    # Transaction (MULTI / EXEC)
-    # ----------------------------
+    stream_key = _select_stream(
+        meta,
+        stream_rt=stream_realtime,
+        stream_past=stream_past,
+    )
+
     with r.pipeline(transaction=True) as pipe:
         pipe.hset(k_hash, mapping=meta_for_redis)
         pipe.set(k_thumb, thumb_bytes)
@@ -118,11 +169,8 @@ def ingest_event_dir(
         pipe.xadd(
             stream_key,
             {
-                "event_id": event_id,
-                "cctv_id": meta.get("cctv_id", ""),
-                "priority": meta.get("priority", 0),
-                "schema_version": meta.get("schema_version", "v1"),
-                "ingest_ts_ms": now_ms,
+                "event_uid": event_uid,
+                "ingest_ts_ms": str(now_ms),
             },
         )
 
@@ -151,7 +199,9 @@ def main() -> None:
     ap.add_argument("--socket-timeout", type=float, default=5.0)
 
     ap.add_argument("--ttl-sec", type=int, default=1800)
-    ap.add_argument("--stream-key", default="events")
+
+    ap.add_argument("--stream-realtime", default=STREAM_REALTIME_DEFAULT)
+    ap.add_argument("--stream-past", default=STREAM_PAST_DEFAULT)
 
     args = ap.parse_args()
 
@@ -169,7 +219,8 @@ def main() -> None:
         event_dir=Path(args.event_dir),
         r=r,
         ttl_sec=args.ttl_sec,
-        stream_key=args.stream_key,
+        stream_realtime=args.stream_realtime,
+        stream_past=args.stream_past,
     )
 
     print(f"[OK] ingested event from {args.event_dir}")
