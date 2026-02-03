@@ -72,4 +72,10 @@ class Settings:
     STREAM_AUTOCLAIM_IDLE_MS = int(os.getenv("STREAM_AUTOCLAIM_IDLE_MS", "60000"))
     STREAM_AUTOCLAIM_COUNT = int(os.getenv("STREAM_AUTOCLAIM_COUNT", "10"))
 
+    # ----------------------------
+    # DLQ / 최대 재시도 정책 (v2 worker)
+    # ----------------------------
+    MAX_RETRY = int(os.getenv("MAX_RETRY", "20"))
+    DLQ_STREAM = os.getenv("DLQ_STREAM", "stream:event:dead")
+    
 settings = Settings()
