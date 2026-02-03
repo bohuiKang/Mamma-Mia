@@ -240,14 +240,14 @@ if __name__ == "__main__":
                     print('[SEARCH] search_target_loaded')
             
             if search_target:
+                data = search_target.pop()
                 infer_video_offline_from_jsonl(
-                    uri=search_target[-1]['source_path'],
-                    dets_jsonl=search_target[-1]['meta_json_path'],
+                    uri=data['source_path'],
+                    dets_jsonl=data['meta_json_path'],
                     seconds=12.0,
                     fps=10.0,
                     out_dir="outputs/events",
-                    raw_text=search_target[-1]['raw_text'])
-                search_target.pop()
+                    raw_text=data['raw_text'])
 
             else:
                 end_search(add_working=False)
