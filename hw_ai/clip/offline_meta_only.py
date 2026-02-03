@@ -73,6 +73,10 @@ def _to_det_list(dets_any: Any) -> List[Det]:
                         y2=float(d.get("y2", 0.0)),
                         score=float(d.get("score", 0.0)),
                         cls=int(d.get("cls", 0)),
+                        xywhn_x=float(d.get("xywhn_x", 0.0)),
+                        xywhn_y=float(d.get("xywhn_y", 0.0)),
+                        xywhn_w=float(d.get("xywhn_w", 0.0)),
+                        xywhn_h=float(d.get("xywhn_h", 0.0)),
                     )
                 )
     return out
@@ -141,6 +145,9 @@ def run_offline_meta_only_from_jsonl(
     max_frames = max(1, int(float(cfg.seconds) * float(cfg.fps)))
     base_ts = None
     last_ts = -1
+
+    step_ms = int(1000.0 / float(cfg.fps))
+
 
     n_frames = 0
     n_events = 0
