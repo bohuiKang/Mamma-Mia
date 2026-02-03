@@ -8,6 +8,10 @@ class Det:
     y1: float
     x2: float
     y2: float
+    xywhn_x: float
+    xywhn_y: float
+    xywhn_w: float
+    xywhn_h: float
     score: float
     cls: int
 

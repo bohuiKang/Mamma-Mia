@@ -48,10 +48,16 @@ class YoloUltralytics:
         boxes = r0.boxes
         # xyxy: (N,4), conf:(N,), cls:(N,)
         xyxy = boxes.xyxy.cpu().numpy() if hasattr(boxes.xyxy, "cpu") else np.asarray(boxes.xyxy)
+        xywhn = boxes.xywhn.cpu().numpy() if hasattr(boxes.xywhn, "cpu") else np.asarray(boxes.xywhn)
         conf = boxes.conf.cpu().numpy() if hasattr(boxes.conf, "cpu") else np.asarray(boxes.conf)
         cls  = boxes.cls.cpu().numpy()  if hasattr(boxes.cls,  "cpu") else np.asarray(boxes.cls)
 
-        for (x1, y1, x2, y2), s, c in zip(xyxy, conf, cls):
-            dets.append(Det(float(x1), float(y1), float(x2), float(y2), float(s), int(c)))
+        for (x1, y1, x2, y2), (xywhn_x, xywhn_y, xywhn_w, xywhn_h), s, c in zip(xyxy, xywhn, conf, cls):
+            dets.append(
+                Det(float(x1), float(y1), float(x2), float(y2),
+                    float(xywhn_x), float(xywhn_y), float(xywhn_w), float(xywhn_h),
+                    float(s), int(c)
+                )
+            )
 
         return dets
