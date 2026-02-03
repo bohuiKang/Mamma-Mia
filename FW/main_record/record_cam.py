@@ -31,7 +31,7 @@ def build_parser():
 
     e = sub.add_parser("extract", help="Extract clip by time range")
     e.add_argument("--root", default=base.root_dir, help="root that contains metadata.sqlite3")
-    e.add_argument("--cctv_id", default="cam01")
+    e.add_argument("--cctv_id", default=base.cctv_id)
     e.add_argument("--start", required=True, help="ISO (recommended) or epoch ms")
     e.add_argument("--end", required=True, help="ISO (recommended) or epoch ms")
     e.add_argument("--out", required=True, help="output mp4 path")
