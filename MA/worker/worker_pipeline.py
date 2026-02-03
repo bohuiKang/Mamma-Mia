@@ -1,139 +1,137 @@
-from config import settings
+import asyncio
+import json
+import os
+from datetime import datetime
+from pathlib import Path
+import cv2
+import aiofiles
 
-from .redis_client import rd, rd_bin
+# 상대 경로 임포트를 위해 경로 추가
+import sys
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+
+from config import settings
+from MA.reid import ReIDExtractor
+from .redis_client import rd
 from .image_utils import crop_image_from_bytes
-from .redis_policy import (
-    ensure_processing_ttl,
-    delete_event_keys,
-    extend_match_ttl,
-    record_clip_status,
-    save_feature_vector,
-)
 from .backend_sender import send_to_backend
 
+# --- Configuration ---
+STORAGE_BASE_PATH = Path(os.getenv("MAMIA_STORAGE_PATH", Path(__file__).resolve().parents[2] / "storage"))
 
-def process_one_event(*, siglip, reid, stream_name: str, msg_id: str, msg_data: dict) -> bool:
-    """ 운영용 1건 처리
-    반환:
-      - True  : ACK 해도 됨
-      - False : ACK 금지(pending 유지)
+# ReIDExtractor는 모델 로딩에 시간이 걸리므로, 워커 시작 시 한 번만 초기화하는 것이 이상적입니다.
+# 여기서는 간단하게 전역 변수로 선언하지만, 실제로는 애플리케이션 컨텍스트에 저장하는 것이 좋습니다.
+# TODO: 모델 경로를 설정 파일(settings)에서 불러오도록 수정 필요
+model_path = Path(__file__).resolve().parents[2] / "models" / "osnet_reid" / "model.pth"
+reid_extractor = ReIDExtractor(weights_path=str(model_path))
+
+
+async def process_one_event(
+    *, siglip, stream_name: str, msg_id: str, msg_data: dict
+) -> bool:
     """
+    [NEW] 비동기 I/O 기반의 이벤트 처리 파이프라인.
+    Stream에서 파일 경로를 받아 이미지를 처리하고, 벡터를 추출하여 백엔드로 전송합니다.
+
+    반환:
+      - True: 작업 성공 또는 복구 불가능한 오류로 인한 ACK 처리
+      - False: 일시적 오류로 인한 재시도 (ACK 미처리)
+    """
+    pk = msg_data.get("pk")
+    search_id = msg_data.get("search_id")
+    img_path_str = msg_data.get("img_path")
+    vid_path_str = msg_data.get("vid_path")
+    bbox_str = msg_data.get("bbox")
+
+    if not all([pk, search_id, img_path_str, vid_path_str, bbox_str]):
+        print(f"   ⚠️ Missing required data in stream message {msg_id}: {msg_data}")
+        return True  # 메시지 데이터가 잘못되었으므로 재시도해도 소용없음
+
+    print(f"\n✅ Task: {pk} (stream={stream_name}, msg_id={msg_id})")
+
     try:
-        s_rt = getattr(settings, "STREAM_REALTIME", "stream:event:realtime")
-        priority_code = 1 if stream_name == s_rt else 2
-
-        event_uid = msg_data.get("event_uid")
-        if not event_uid:
-            print("   ⚠️ missing event_uid in stream msg")
-            return True
-        
-        ingest_ts_ms = msg_data.get("ingest_ts_ms")
-        if ingest_ts_ms is not None:
-            try:
-                ingest_ts_ms = int(ingest_ts_ms)
-            except Exception:
-                ingest_ts_ms = None
-
-        event_key = f"event:{event_uid}"
-        thumb_key = f"eventbin:{event_uid}:thumb"
-        clip_key = f"eventbin:{event_uid}:clip"
-
-        print(f"\n✅ Task: {event_uid} (stream={stream_name}, msg_id={msg_id})")
-
-        # ✅ 6단계: 처리중 TTL 안전장치
-        ensure_processing_ttl(event_key, thumb_key, clip_key)
-
-        meta = rd.hgetall(event_key)
-        if not meta:
-            print(f"   ⚠️ meta missing => delete all keys: {event_key}")
-            delete_event_keys(event_key, thumb_key, clip_key)
-            return True
-
-        # ✅ 5단계: thumb 먼저 GET (clip은 통과 후에 GET)
-        img_binary = rd_bin.get(thumb_key)  # ✅ [CHANGED] encode() 제거
-        if not img_binary:
-            print(f"   ⚠️ thumb missing => delete all keys: {thumb_key}")
-            delete_event_keys(event_key, thumb_key, clip_key)
-            return True
-        
-        # bbox는 meta에 저장된 x1,y1,x2,y2 사용
-        try:
-            bbox = [
-                float(meta.get("x1", "0")),
-                float(meta.get("y1", "0")),
-                float(meta.get("x2", "0")),
-                float(meta.get("y2", "0")),
-            ]
-        except Exception:
-            bbox = [0, 0, 0, 0]
-
-        search_id = meta.get("search_id", "") or meta.get("searchId", "")
-        if not search_id:
-            print("   ⚠️ search_id missing (keep pending)")
-            return False  # 검색 유지/재처리
-
-        english_query = rd.hget(f"search:{search_id}", "english_query")
+        # --- 1. 데이터 조회 및 준비 ---
+        search_key = f"search:{search_id}"
+        english_query = await rd.hget(search_key, "english_query")
         if not english_query:
-            print(f"   ⚠️ Query missing for search_id={search_id} (keep pending)")
-            return False
+            print(f"   ⚠️ Query missing for search_id={search_id}. Retrying...")
+            return False  # 쿼리가 아직 없을 수 있으므로 재시도
 
-        cropped = crop_image_from_bytes(img_binary, bbox)
-        if cropped is None:
-            delete_event_keys(event_key, thumb_key, clip_key)
+        img_path = Path(img_path_str)
+        vid_path = Path(vid_path_str)
+        bbox = json.loads(bbox_str)
+
+        # --- 2. 원본 이미지 비동기 로딩 및 Crop ---
+        async with aiofiles.open(img_path, "rb") as f:
+            img_binary = await f.read()
+
+        cropped_img_np = crop_image_from_bytes(img_binary, bbox)
+        if cropped_img_np is None:
+            print(f"   ❌ Cropping failed for {pk}. Discarding.")
             return True
-        
-        siglip_score = float(siglip.get_score(cropped, english_query))
-        print(f"   🔎 SigLIP siglip_score={siglip_score:.4f} (th={getattr(settings,'SIGLIP_THRESHOLD',0.3)})")
 
-        rd.hset(event_key, mapping={
-            "siglip_score": str(siglip_score),
-            "siglip_query": str(english_query),
-        })
+        # --- 3. SigLIP 필터링 ---
+        # siglip 객체의 get_score가 동기 함수일 수 있으므로 thread-safe하게 호출 필요
+        # 여기서는 기존 구조를 따라 직접 호출합니다.
+        siglip_score = float(siglip.get_score(cropped_img_np, english_query))
+        print(f"   🔎 SigLIP score={siglip_score:.4f} (th={getattr(settings,'SIGLIP_THRESHOLD',0.3)})")
 
         if siglip_score < float(getattr(settings, "SIGLIP_THRESHOLD", 0.3)):
-            print("   ❌ below threshold => delete event/meta/bin")
-            delete_event_keys(event_key, thumb_key, clip_key)
+            print(f"   ❌ SigLIP score below threshold. Discarding {pk}.")
+            # 원본 파일은 그대로 두고 메시지만 처리 완료(ACK)
             return True
 
-        # ReID feature vector 저장(내부용)
-        vector = reid.extract(cropped)
-        vector_bytes = reid.to_bytes(vector) if vector is not None else None
-        if vector_bytes:
-            save_feature_vector(event_key, vector_bytes)
+        # --- 4. Crop 이미지 저장 ---
+        date_str = datetime.now().strftime("%Y-%m-%d")
+        crops_dir = STORAGE_BASE_PATH / date_str / "crops"
+        loop = asyncio.get_running_loop()
+        await loop.run_in_executor(None, lambda: crops_dir.mkdir(parents=True, exist_ok=True))
+        
+        crop_save_path = crops_dir / f"{pk}_crop.jpg"
+        # cv2.imencode는 동기 함수지만 매우 빠르므로 비동기 전환의 이점이 적음
+        _, cropped_img_bytes = cv2.imencode(".jpg", cropped_img_np)
+        
+        async with aiofiles.open(crop_save_path, "wb") as f:
+            await f.write(cropped_img_bytes)
 
-        # ✅ 매칭이면 1일 TTL 연장
-        extend_match_ttl(event_key, thumb_key, clip_key)
+        # --- 5. ReID 벡터 추출 ---
+        # ReIDExtractor.extract_vector는 내부적으로 동기 모델 추론을 수행합니다.
+        vector_bytes = reid_extractor.extract_vector(cropped_img_np)
+        if not vector_bytes:
+            print(f"   ❌ Feature vector extraction failed for {pk}. Discarding.")
+            return True
+
+        # --- 6. 백엔드 전송을 위한 데이터 로딩 및 전송 ---
+        async with aiofiles.open(vid_path, "rb") as f:
+            clip_binary = await f.read()
 
         metadata = {
-            "cctv_id": meta.get("cctv_id",""),
+            "cctv_id": pk.split('_')[0],
             "search_id": search_id,
-            "clip_start_time": meta.get("clip_start_time", ""),
-            "clip_end_time": meta.get("clip_end_time", ""),
-            "duration_sec": meta.get("duration_sec", ""),
-            "priority": priority_code,
+            "priority": msg_data.get("priority"),
+            # clip_start_time 등 추가 메타데이터가 필요하면 ingest_api에서 stream에 추가해야 함
         }
 
-        # ✅ 6단계: clip 누락 정책 분기
-        clip_binary = rd_bin.get(clip_key)  # ✅ [CHANGED] encode() 제거
-        if not clip_binary:
-            record_clip_status(event_key, clip_ok=False, reason="clip missing in redis")
-            if bool(getattr(settings, "CLIP_REQUIRED", False)):
-                print("   ⚠️ clip missing & CLIP_REQUIRED=true => keep pending for retry")
-                return False  # ACK 금지
-            print("   ⚠️ clip missing => send image only (CLIP_REQUIRED=false)")
-        else:
-            record_clip_status(event_key, clip_ok=True, reason="clip loaded")
-
-        # ✅ 4단계: 백엔드 전송 성공 여부에 따라 ACK 결정
-        return send_to_backend(
-            metadata=metadata,
-            event_uid=event_uid,
-            siglip_score=siglip_score,
-            img_binary=img_binary,
-            clip_binary=clip_binary,
-            ingest_ts_ms=ingest_ts_ms,
+        print(f"   🚀 Sending to backend: {pk}")
+        # send_to_backend은 동기(requests)이므로 executor에서 실행
+        send_result = await loop.run_in_executor(
+            None,
+            lambda: send_to_backend(
+                metadata=metadata,
+                event_uid=pk,
+                siglip_score=siglip_score,
+                img_binary=img_binary,  # 원본 썸네일 전송
+                clip_binary=clip_binary,
+                feature_vector=vector_bytes,  # 추출된 벡터 추가
+                ingest_ts_ms=int(msg_id.split('-')[0]) # stream ID에서 타임스탬프 추출
+            )
         )
+        
+        return send_result
 
+    except FileNotFoundError as e:
+        print(f"   ❌ File not found for event {pk}: {e}. Discarding.")
+        return True # 파일이 없으면 재시도해도 소용없음
     except Exception as e:
-        print(f"   ⚠️ process error: {e}")
-        return False
+        print(f"   ⚠️ Unhandled error processing {pk}: {e}. Retrying...")
+        return False # 원인 불명 오류는 재시도

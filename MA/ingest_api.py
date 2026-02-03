@@ -1,0 +1,139 @@
+import asyncio
+import json
+import os
+from datetime import datetime
+from pathlib import Path
+from typing import Dict, Any, List
+
+import aiofiles
+import redis.asyncio as redis
+from fastapi import FastAPI, APIRouter, UploadFile, File, Form, HTTPException, Depends
+
+# 상대 경로 임포트를 위해 경로 추가
+import sys
+sys.path.append(str(Path(__file__).resolve().parents[1]))
+
+from MA.query_generator import generate_siglip_query
+
+# --- Configuration ---
+STORAGE_BASE_PATH = Path(os.getenv("MAMIA_STORAGE_PATH", Path(__file__).resolve().parents[1] / "storage"))
+REDIS_URL = os.getenv("MAMIA_REDIS_URL", "redis://localhost:6379")
+
+# Redis 클라이언트 인스턴스
+redis_client = redis.from_url(REDIS_URL, decode_responses=True)
+
+# API 라우터 설정
+router = APIRouter()
+
+
+async def get_redis():
+    """Dependency to get Redis client."""
+    return redis_client
+
+
+@router.post("/ingest", status_code=202)
+async def ingest_event(
+    image: UploadFile = File(..., description="원본 이미지 파일"),
+    video: UploadFile = File(..., description="클립 비디오 파일"),
+    meta_json: str = Form(..., description="JSON 형식의 메타데이터"),
+    r: redis.Redis = Depends(get_redis),
+):
+    """
+    Edge CCTV로부터 이미지, 비디오, 메타데이터를 수신하여 처리하는 엔드포인트.
+    """
+    try:
+        meta = json.loads(meta_json)
+        # 필수 메타데이터 검증
+        required_keys = ["cctv_id", "event_id", "search_id", "raw_text", "priority", "bbox"]
+        if not all(key in meta for key in required_keys):
+            raise HTTPException(status_code=400, detail=f"Missing required metadata keys: {required_keys}")
+    except json.JSONDecodeError:
+        raise HTTPException(status_code=400, detail="Invalid JSON format for metadata.")
+
+    # --- 1. 텍스트 쿼리 처리 (중복 방지) ---
+    search_id = meta["search_id"]
+    search_key = f"search:{search_id}"
+    
+    if not await r.exists(search_key):
+        english_query = generate_siglip_query(meta["raw_text"])
+        await r.hset(search_key, "english_query", english_query)
+
+    # --- 2. 파일 저장 경로 및 이름 설정 ---
+    cctv_id = meta["cctv_id"]
+    event_id = meta["event_id"]
+    priority = meta["priority"]
+    pk = f"{cctv_id}_{event_id}"
+    
+    date_str = datetime.now().strftime("%Y-%m-%d")
+    save_dir = STORAGE_BASE_PATH / date_str / str(priority)
+    
+    # aiofiles는 비동기 mkdir를 직접 지원하지 않으므로, 동기 함수를 executor에서 실행
+    # FastAPI의 의존성 주입 시스템이 스레드 풀에서 동기 함수를 실행해줌
+    loop = asyncio.get_running_loop()
+    await loop.run_in_executor(None, lambda: save_dir.mkdir(parents=True, exist_ok=True))
+    
+    img_extension = Path(image.filename).suffix
+    vid_extension = Path(video.filename).suffix
+    img_save_path = save_dir / f"{pk}{img_extension}"
+    vid_save_path = save_dir / f"{pk}{vid_extension}"
+
+    # --- 3. 비동기 파일 저장 ---
+    try:
+        async def save_file(file: UploadFile, path: Path):
+            async with aiofiles.open(path, "wb") as f:
+                content = await file.read()
+                await f.write(content)
+
+        # 두 파일 저장을 동시에 실행
+        await asyncio.gather(
+            save_file(image, img_save_path),
+            save_file(video, vid_save_path)
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"File saving failed: {e}")
+    finally:
+        await image.close()
+        await video.close()
+
+    # --- 4. Redis Stream 작업 추가 (XADD) ---
+    stream_key = "stream:event:realtime" if priority == 1 else "stream:event:past"
+    stream_message = {
+        "pk": pk,
+        "search_id": search_id,
+        "img_path": str(img_save_path),
+        "vid_path": str(vid_save_path),
+        "bbox": json.dumps(meta["bbox"]), # bbox는 리스트일 수 있으므로 JSON 문자열로 직렬화
+        "priority": str(priority),
+    }
+    
+    await r.xadd(stream_key, stream_message)
+
+    return {"status": "accepted", "pk": pk}
+
+
+# --- FastAPI 앱 생성 및 라우터 포함 ---
+app = FastAPI(title="Mamma-Mia Ingestion API")
+app.include_router(router, prefix="/api/v1")
+
+
+@app.on_event("startup")
+async def startup_event():
+    # 앱 시작 시 Redis 연결 확인
+    try:
+        await redis_client.ping()
+        print("Successfully connected to Redis.")
+    except Exception as e:
+        print(f"Could not connect to Redis: {e}")
+
+
+@app.on_event("shutdown")
+async def shutdown_event():
+    # 앱 종료 시 Redis 연결 종료
+    await redis_client.close()
+
+
+if __name__ == "__main__":
+    import uvicorn
+    # uvicorn MA.ingest_api:app --host 0.0.0.0 --port 8001 --reload
+    uvicorn.run(app, host="0.0.0.0", port=8001)
+
