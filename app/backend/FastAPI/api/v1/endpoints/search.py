@@ -184,3 +184,58 @@ async def list_candidates(search_id: str, db: Session = Depends(get_session), cu
         .order_by(Candidate.siglip_score.desc())
     ).unique().all()
     return candidates
+
+@router.get("/candidates/similarity/{db_id}", response_model=List[CandidateRead])
+async def get_similar_candidates(db_id: int, db: Session = Depends(get_session), current_user: User = Depends(get_current_user)):
+    """
+    [Main AI 연동] 특정 후보군과 유사한 객체들의 동선을 조회합니다.
+    - 운영 환경(production): 외부 AI 엔진에 실시간 질의하여 결과 중계
+    - 개발 환경(development): DB 내 데이터를 활용한 Mock 데이터 반환 (프론트/백엔드 인터페이스 확인용)
+    """
+    import httpx
+    ENV = os.getenv("ENV", "development").lower()
+    MAIN_AI_URL = os.getenv("MAIN_AI_URL", "http://localhost:5000")
+
+    # 1. 기준 후보군 확인
+    candidate = db.get(Candidate, db_id)
+    if not candidate:
+        raise HTTPException(status_code=404, detail="기준 후보군을 찾을 수 없습니다.")
+
+    # 2. 운영 환경: 외부 AI 엔진 실제 연동
+    if ENV == "production":
+        try:
+            async with httpx.AsyncClient(timeout=5.0) as client:
+                # 메인 AI 엔진에 유사도 검색 요청 (event_uid 기반)
+                response = await client.get(
+                    f"{MAIN_AI_URL}/api/v1/search/similarity", 
+                    params={"event_uid": candidate.event_uid}
+                )
+                
+                # 에러 핸들링
+                if response.status_code != 200:
+                    raise HTTPException(status_code=502, detail="AI 엔진으로부터 응답을 받을 수 없습니다.")
+                
+                ai_results = response.json() # 예상 구조: List[CandidateRead] 호환 데이터
+                
+                # [데이터 유효성 검증 및 매핑 로직 추가 가능]
+                # return parse_ai_response(ai_results)
+                return ai_results
+
+        except httpx.TimeoutException:
+            raise HTTPException(status_code=504, detail="AI 엔진 응답 시간 초과")
+        except Exception as e:
+            raise HTTPException(status_code=500, detail=f"유사도 검색 중 시스템 오류 발생: {str(e)}")
+
+    # 3. 개발/테스트 환경: Mock 로직 (DB 의존적이나 개발 편의를 위해 유지)
+    else:
+        from sqlalchemy.orm import selectinload, joinedload
+        # 동일 세션 내 유사도가 높은 다른 객체들을 가상으로 반환
+        mock_candidates = db.exec(
+            select(Candidate)
+            .where(Candidate.search_session_id == candidate.search_session_id)
+            .where(Candidate.id != db_id)
+            .options(selectinload(Candidate.images), selectinload(Candidate.clips), joinedload(Candidate.cctv))
+            .order_by(Candidate.siglip_score.desc())
+            .limit(10)
+        ).unique().all()
+        return mock_candidates
