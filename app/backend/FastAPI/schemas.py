@@ -183,15 +183,26 @@ class RealtimeCandidateRead(BaseModel):
 
 # --- AI 콜백 요청 스키마 ---
 class AICallbackRequest(BaseModel):
-    """AI 엔진이 분석 결과를 백엔드에 전송할 때 사용하는 요청 스키마"""
-    priority: int           # 1: 실시간, 2: 과거
-    search_id: str
-    cctv_id: str            # AI 엔진은 비즈니스 ID(문자열)를 보냄
-    event_uid: str
-    siglip_score: float
-    duration_sec: Optional[float] = None
-    clip_start_time: Optional[datetime] = None
-    clip_end_time: Optional[datetime] = None
+    """
+    AI 엔진이 분석 중 발견한 후보군(객체) 정보를 백엔드로 전송할 때 사용하는 스키마입니다.
+    이미지 및 영상 파일과 함께 전송되는 메타데이터를 정의합니다.
+    """
+    priority: int           # 우선순위 (1: 실시간 탐지, 2: 과거 데이터 분석)
+    search_id: str          # 해당 탐색 작업을 식별하는 고유 ID (UUID)
+    cctv_id: str            # 객체가 발견된 CCTV의 관리 ID (예: CAM01)
+    event_uid: str          # 발견된 이벤트의 고유 ID (파일명으로 사용됨)
+    siglip_score: float     # AI 모델이 계산한 유사도 점수 (0.0 ~ 1.0)
+    duration_sec: Optional[float] = None    # 발견 전후 영상 클립의 길이 (초 단위)
+    clip_start_time: Optional[datetime] = None # 클립 시작 시각 (ISO8601)
+    clip_end_time: Optional[datetime] = None   # 클립 종료 시각 (ISO8601)
+
+class SearchCompleteRequest(BaseModel):
+    """
+    메인 AI 엔진이 특정 탐색 세션의 모든 분석을 마쳤음을 알릴 때 사용하는 스키마입니다.
+    프론트엔드에 탐색 종료 및 자동 정렬 시점을 알리는 트리거로 사용됩니다.
+    """
+    search_id: str          # 종료된 탐색 작업의 고유 ID
+    complete: bool          # 탐색 종료 여부 (기본적으로 True)
 
 # --- 사용자 및 토큰 관련 스키마 ---
 class UserRead(BaseModel):

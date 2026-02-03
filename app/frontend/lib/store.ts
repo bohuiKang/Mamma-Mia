@@ -26,7 +26,8 @@ interface SearchStore {
   circles: CircleSelection[];
   selectedCctvIds: string[];
   isDrawingMode: boolean;
-  isSearching: boolean;
+  isSearching: boolean; // 사용자 인터페이스 상에서 탐색이 가동 중인지 여부
+  isExploring: boolean; // 데이터가 실시간으로 수집 중인지 여부 (수집 완료 신호 수신 시 false가 됨)
   currentSearchId: string | null;
   activeHistoryId: string | null; // Tracks which history entry is selected
   realtimeCandidates: Candidate[];
@@ -55,6 +56,8 @@ interface SearchStore {
   stopSearch: () => void;
   addRealtimeCandidate: (candidate: Candidate) => void;
   setPastCandidates: (candidates: Candidate[]) => void;
+  addPastCandidate: (candidate: Candidate) => void;
+  setIsExploring: (isExploring: boolean) => void;
   fetchPastCandidates: (searchId: string) => Promise<void>;
   addToHistory: (entry: SearchHistory) => void;
   restoreFromHistory: (entry: SearchHistory) => void;
@@ -80,6 +83,7 @@ export const useSearchStore = create<SearchStore>()(
       selectedCctvIds: [],
       isDrawingMode: false,
       isSearching: false,
+      isExploring: false,
       currentSearchId: null,
       activeHistoryId: null,
       realtimeCandidates: [],
@@ -213,7 +217,8 @@ export const useSearchStore = create<SearchStore>()(
           console.log("New Search ID:", newId);
 
           set({
-            isSearching: true,
+            isSearching: true,    // 탐색 UI 활성화
+            isExploring: true,    // 실시간 수집 상태 시작
             currentSearchId: newId,
             realtimeCandidates: [],
             pastCandidates: [],
@@ -240,7 +245,8 @@ export const useSearchStore = create<SearchStore>()(
         }
 
         set({
-          isSearching: false,
+          isSearching: false,  // 탐색 UI 비활성화
+          isExploring: false,  // 수집 상태 종료
           currentSearchId: null,
           query: "", // 탐색 중단 시 프롬프트 초기화
           circles: [],
@@ -249,9 +255,15 @@ export const useSearchStore = create<SearchStore>()(
         });
       },
       addRealtimeCandidate: (candidate) => set((state) => ({
-        realtimeCandidates: [candidate, ...state.realtimeCandidates],
+        // 실시간 후보군 리스트 하단에 새 데이터 추가
+        realtimeCandidates: [...state.realtimeCandidates, candidate],
       })),
       setPastCandidates: (candidates) => set({ pastCandidates: candidates }),
+      addPastCandidate: (candidate) => set((state) => ({
+        // 과거 후보군 리스트 하단에 새 데이터 추가 (정렬은 수집 종료 후 수행)
+        pastCandidates: [...state.pastCandidates, candidate],
+      })),
+      setIsExploring: (isExploring) => set({ isExploring }),
       fetchPastCandidates: async (searchId) => {
         try {
           const { default: api } = await import("@/lib/api");
