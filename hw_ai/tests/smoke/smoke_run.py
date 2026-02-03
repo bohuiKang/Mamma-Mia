@@ -7,26 +7,26 @@ from hw_ai.federated.offline_from_jsonl import infer_video_offline_from_jsonl
 from hw_ai.federated.runtime import InferContext
 
 
-def main() -> None:
+def _run_case(raw_text: str) -> None:
     uri = "assets/sample.mp4"
     out_jsonl = Path("outputs/fed_results/realtime_video_results.jsonl")
 
-    print("[smoke] realtime ...")
+    print(f"[smoke] realtime ... raw_text={raw_text!r}")
     with InferContext() as ctx:
         r = infer_video_realtime(
             RealtimeVideoInferConfig(seconds=10.0, fps=5.0),
             uri,
-            raw_text="",  # 빈 쿼리 = 전체 탐지
+            raw_text=raw_text,
             ctx=ctx,
             out_path=out_jsonl,
         )
     print("realtime ok:", r.get("ok"), "out:", out_jsonl)
 
-    print("[smoke] offline (from jsonl, in-process) ...")
+    print(f"[smoke] offline (from jsonl) ... raw_text={raw_text!r}")
     o = infer_video_offline_from_jsonl(
         uri=uri,
         dets_jsonl=str(out_jsonl),
-        raw_text="",  # 빈 쿼리 = 전체 탐지
+        raw_text=raw_text,
         seconds=10.0,
         fps=5.0,
         out_dir="outputs/events",
@@ -40,6 +40,14 @@ def main() -> None:
         ctx=None,
     )
     print("offline ok:", o.get("ok"), "out_dir:", o.get("out_dir"))
+
+
+def main() -> None:
+    # 1) 빈 쿼리 = 전체 탐지(legacy)
+    _run_case("")
+
+    # 2) 쿼리 있음 = 검색 모드(match_scores)
+    _run_case("a person")
 
 
 if __name__ == "__main__":
