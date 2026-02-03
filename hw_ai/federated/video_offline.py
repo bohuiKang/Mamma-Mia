@@ -30,7 +30,7 @@ class OfflineVideoInferConfig:
 
     # offline meta-only inputs
     dets_jsonl: str = "outputs/fed_results/realtime_video_results.jsonl"
-    camera_id: str = "cam-sample"
+    cctv_id: str = "cam-sample"
     search_id: str = "search-sample"
     priority: int = 1  # 1=realtime, 2=history
     pre_ms: int = 5000
@@ -66,8 +66,8 @@ def infer_video_offline(cfg: OfflineVideoInferConfig, uri: str) -> dict:
         str(cfg.fps),
         "--out_dir",
         str(cfg.out_dir),
-        "--camera_id",
-        str(cfg.camera_id),
+        "--cctv_id",
+        str(cfg.cctv_id),
         "--search_id",
         str(cfg.search_id),
         "--priority",

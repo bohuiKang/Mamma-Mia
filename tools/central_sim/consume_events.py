@@ -41,7 +41,7 @@ def _dummy_ai(meta: dict[str, str], thumb_bgr: np.ndarray) -> dict[str, str]:
         "ai_ok": "true",
         "thumb_w": str(w),
         "thumb_h": str(h),
-        "camera_id": meta.get("camera_id", ""),
+        "cctv_id": meta.get("cctv_id", ""),
         "event_id": meta.get("event_id", ""),
     }
 
