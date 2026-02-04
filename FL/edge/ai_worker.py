@@ -249,9 +249,9 @@ if __name__ == "__main__":
                         seconds=12.0,
                         fps=10.0,
                         out_dir="outputs/events",
-                        raw_text=data['raw_text'],
-                        camera_id=data['cctv_id'],
-                        search_id=data['search_id'],
+                        raw_text=current_task['payload']['raw_text'],
+                        camera_id=current_task['payload']['cctv_id'],
+                        search_id=current_task['payload']['search_id'],
                         complete = False if data else True,
                         priority=1
                     )
@@ -263,9 +263,9 @@ if __name__ == "__main__":
                         seconds=12.0,
                         fps=10.0,
                         out_dir="outputs/events",
-                        raw_text=data['raw_text'],
-                        camera_id=data['cctv_id'],
-                        search_id=data['search_id'],
+                        raw_text=current_task['payload']['raw_text'],
+                        camera_id=current_task['payload']['cctv_id'],
+                        search_id=current_task['payload']['search_id'],
                         complete = False if data else True,
                         priority=2
                     )
