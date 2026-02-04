@@ -241,7 +241,7 @@ if __name__ == "__main__":
             
             if search_target:
                 data = search_target.pop()
-                if data == "START":
+                if data == "START" and search_target:
                     data = search_target.pop()
                     infer_video_offline_from_jsonl(
                         uri=data['source_path'],
