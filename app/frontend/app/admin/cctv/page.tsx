@@ -45,7 +45,7 @@ export default function CCTVManagementPage() {
             const mapped: CCTVCamera[] = response.map((item: any) => ({
                 id: item.cctv_id,
                 db_id: item.id,
-                name: item.name,
+                name: item.name || item.label || "",
                 location_name: item.location_name,
                 stream_url: item.stream_url,
                 x_pos: item.x_pos,
@@ -68,14 +68,14 @@ export default function CCTVManagementPage() {
             setIsEditing(true);
             setCurrentId(cctv.db_id || null);
             setFormData({
-                cctv_id: cctv.id,
-                name: cctv.name,
+                cctv_id: cctv.id || "",
+                name: cctv.name || "",
                 location_name: cctv.location_name || "",
-                stream_url: cctv.stream_url || "",
+                stream_url: (cctv as any).stream_url || "",
                 x_pos: cctv.x_pos || 50,
                 y_pos: cctv.y_pos || 50,
                 is_active: cctv.is_active ?? true,
-                status: cctv.status
+                status: cctv.status || "offline"
             });
         } else {
             setIsEditing(false);
@@ -333,7 +333,7 @@ export default function CCTVManagementPage() {
                                     <div className="space-y-2">
                                         <Label className="text-[11px] text-slate-400 font-bold uppercase tracking-wider ml-1">Device ID</Label>
                                         <Input
-                                            value={formData.cctv_id}
+                                            value={formData.cctv_id || ""}
                                             onChange={(e) => setFormData({ ...formData, cctv_id: e.target.value })}
                                             placeholder="CAM-001"
                                             className="bg-slate-800/80 border-slate-600 focus:border-orange-500 focus:ring-1 focus:ring-orange-500/30 h-12 px-5 rounded-2xl text-sm font-mono text-white placeholder:text-slate-500 shadow-inner"
@@ -343,7 +343,7 @@ export default function CCTVManagementPage() {
                                     <div className="space-y-2">
                                         <Label className="text-[11px] text-slate-400 font-bold uppercase tracking-wider ml-1">Name</Label>
                                         <Input
-                                            value={formData.name}
+                                            value={formData.name || ""}
                                             onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                                             placeholder="중앙광장 A"
                                             className="bg-slate-800/80 border-slate-600 focus:border-orange-500 focus:ring-1 focus:ring-orange-500/30 h-12 px-5 rounded-2xl text-sm text-white placeholder:text-slate-500 shadow-inner"
@@ -352,7 +352,7 @@ export default function CCTVManagementPage() {
                                     <div className="space-y-2">
                                         <Label className="text-[11px] text-slate-400 font-bold uppercase tracking-wider ml-1">Location Label</Label>
                                         <Input
-                                            value={formData.location_name}
+                                            value={formData.location_name || ""}
                                             onChange={(e) => setFormData({ ...formData, location_name: e.target.value })}
                                             placeholder="북측 분수대 옆"
                                             className="bg-slate-800/80 border-slate-600 focus:border-orange-500 focus:ring-1 focus:ring-orange-500/30 h-12 px-5 rounded-2xl text-sm text-white placeholder:text-slate-500 shadow-inner"
@@ -361,7 +361,7 @@ export default function CCTVManagementPage() {
                                     <div className="space-y-2">
                                         <Label className="text-[11px] text-slate-400 font-bold uppercase tracking-wider ml-1">Stream URL</Label>
                                         <Input
-                                            value={formData.stream_url}
+                                            value={formData.stream_url || ""}
                                             onChange={(e) => setFormData({ ...formData, stream_url: e.target.value })}
                                             placeholder="rtsp://..."
                                             className="bg-slate-800/80 border-slate-600 focus:border-orange-500 focus:ring-1 focus:ring-orange-500/30 h-12 px-5 rounded-2xl font-mono text-[13px] text-white placeholder:text-slate-500 shadow-inner"

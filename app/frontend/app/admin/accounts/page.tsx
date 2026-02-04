@@ -111,6 +111,10 @@ export default function AccountManagementPage() {
     };
 
     const handleToggleStatus = async (user: User) => {
+        if (user.username === 'admin') {
+            toast({ variant: "destructive", title: "권한 오류", description: "관리자 계정은 비활성화할 수 없습니다." });
+            return;
+        }
         const newStatus = user.status === 'active' ? 'inactive' : 'active';
         try {
             await api.patch(`/api/v1/admin/users/${user.id}`, { is_active: (newStatus === 'active') });
@@ -242,20 +246,25 @@ export default function AccountManagementPage() {
                                                             <Key className="w-4 h-4 mr-3" />
                                                             비밀번호 초기화
                                                         </DropdownMenuItem>
-                                                        <DropdownMenuItem
-                                                            onClick={() => handleToggleStatus(user)}
-                                                            className="focus:bg-slate-800 focus:text-white cursor-pointer rounded-xl h-10 px-3"
-                                                        >
-                                                            <Power className="w-4 h-4 mr-3" />
-                                                            {user.status === 'active' ? '계정 비활성화' : '계정 활성화'}
-                                                        </DropdownMenuItem>
-                                                        <DropdownMenuItem
-                                                            onClick={() => setUserToDelete(user)}
-                                                            className="focus:bg-red-500/10 focus:text-red-500 text-red-400 cursor-pointer rounded-xl h-10 px-3 mt-1"
-                                                        >
-                                                            <UserMinus className="w-4 h-4 mr-3" />
-                                                            계정 삭제
-                                                        </DropdownMenuItem>
+
+                                                        {user.username !== 'admin' && (
+                                                            <>
+                                                                <DropdownMenuItem
+                                                                    onClick={() => handleToggleStatus(user)}
+                                                                    className="focus:bg-slate-800 focus:text-white cursor-pointer rounded-xl h-10 px-3"
+                                                                >
+                                                                    <Power className="w-4 h-4 mr-3" />
+                                                                    {user.status === 'active' ? '계정 비활성화' : '계정 활성화'}
+                                                                </DropdownMenuItem>
+                                                                <DropdownMenuItem
+                                                                    onClick={() => setUserToDelete(user)}
+                                                                    className="focus:bg-red-500/10 focus:text-red-500 text-red-400 cursor-pointer rounded-xl h-10 px-3 mt-1"
+                                                                >
+                                                                    <UserMinus className="w-4 h-4 mr-3" />
+                                                                    계정 삭제
+                                                                </DropdownMenuItem>
+                                                            </>
+                                                        )}
                                                     </DropdownMenuContent>
                                                 </DropdownMenu>
                                             </TableCell>

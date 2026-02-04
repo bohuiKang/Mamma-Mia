@@ -178,3 +178,6 @@ __pycache__/
 *.pyc
 # local outputs (dataset/debug)
 output/
+
+# Docker PostgreSQL data
+app/docker/pgdata/

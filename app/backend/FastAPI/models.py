@@ -2,6 +2,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional, List, Any
 from sqlmodel import SQLModel, Field, Relationship, Column
 import sqlalchemy as sa
+from pgvector.sqlalchemy import Vector
 
 # --- 유틸리티 및 헬퍼 함수 ---
 def get_current_time():
@@ -35,7 +36,11 @@ class SearchSession(SQLModel, table=True):
     search_start_time: Optional[datetime] = Field(default=None) # 탐색 범위 시작 시각
     search_end_time: Optional[datetime] = Field(default=None) # 탐색 범위 종료 시각
     request_time: Optional[datetime] = Field(default=None) # 실제 요청 시각
-    # [피드백 반영] status 필드 삭제 (스키마 정합성 유지)
+    status: Optional[str] = Field(default="created") # [추가] 세션 상태 (created, processing, completed 등)
+    ingest_token_id: Optional[int] = Field(default=None) # [추가] ingest 토큰 참조 보관용
+    completed_cctvs: Optional[Any] = Field(default=None, sa_column=Column(sa.JSON)) # [추가] 탐색 완료된 CCTV 목록 (JSON)
+    auth_token_hash: Optional[str] = Field(default=None, index=True) # Edge/Main AI 인증용 키 (해시 저장)
+    token_expires_at: Optional[datetime] = Field(default=None) # 토큰 만료 시간 (권장: 1시간)
     created_at: datetime = Field(default_factory=get_current_time) # 기록 생성 시각
 
     # 관계 설정
@@ -54,6 +59,7 @@ class CCTV(SQLModel, table=True):
     x_pos: Optional[float] = Field(default=0.0) # 지도 위의 X 좌표 (%)
     y_pos: Optional[float] = Field(default=0.0) # 지도 위의 Y 좌표 (%)
     is_active: bool = Field(default=True) # 운영 여부
+    edge_url: Optional[str] = Field(default=None) # Edge 장치 제어용 엔드포인트 URL
     created_at: datetime = Field(default_factory=get_current_time) # 등록 일시
 
 # --- 감사 로그 관련 모델 ---
@@ -80,7 +86,11 @@ class Candidate(SQLModel, table=True):
     search_session_id: Optional[int] = Field(default=None, foreign_key="search_sessions.id") # 소속 세션
     # [피드백 반영] 비즈니스 ID(str) 대신 정수 PK(int)를 참조하도록 변경하여 매퍼 안정성 확보
     cctv_db_id: Optional[int] = Field(default=None, foreign_key="cctvs.id", index=True) 
+    cctv_id: Optional[str] = Field(default=None, index=True) # 비즈니스 ID (e.g. CAM01) - 스키마 정합성 유지
     siglip_score: Optional[float] = Field(default=None) # AI 분석 유사도 점수
+    edge_score: Optional[float] = Field(default=None) # [추가] 엣지에서 계산한 점수
+    embedding: Optional[Any] = Field(default=None, sa_column=Column(Vector(512))) # pgvector 컬럼
+    extra_metadata: Optional[Any] = Field(default=None, sa_column=Column("metadata", sa.JSON)) # [변경] metadata는 예약어이므로 이름 변경
     created_at: datetime = Field(default_factory=get_current_time) # 기록 시점 (발견 시각으로 활용)
 
     # 관계 설정
@@ -133,6 +143,9 @@ class RealtimeCandidate(SQLModel, table=True):
     )
     # [피드백 반영] 비즈니스 ID(str) 대신 정수 PK(int)를 참조하도록 변경
     cctv_db_id: Optional[int] = Field(default=None, foreign_key="cctvs.id", index=True) 
+    cctv_id: Optional[str] = Field(default=None, index=True) # 비즈니스 ID (e.g. CAM01) - 스키마 정합성 유지
+    edge_score: Optional[float] = Field(default=None) # [추가] 엣지에서 계산한 점수
+    extra_metadata: Optional[Any] = Field(default=None, sa_column=Column("metadata", sa.JSON)) # [변경] metadata는 예약어이므로 이름 변경
     created_at: datetime = Field(default_factory=get_current_time) # 발견 시각
 
     # 관계 설정

@@ -32,8 +32,7 @@ class CCTVRead(BaseModel):
     """CCTV 정보 조회 시 사용하는 응답 스키마"""
     id: int
     cctv_id: str
-    name: Optional[str] = Field(None, alias="label")
-    label: Optional[str] = None
+    name: Optional[str] = None
     location_name: Optional[str] = None
     is_active: bool
     status: str = "online" 
@@ -54,7 +53,7 @@ class CCTVRead(BaseModel):
             return {
                 "id": getattr(data, "id", None) if hasattr(data, "id") else data.get("id"),
                 "cctv_id": getattr(data, "cctv_id", None) if hasattr(data, "cctv_id") else data.get("cctv_id"),
-                "name": label,
+                "name": label, # Return as 'name' for the frontend
                 "location_name": location,
                 "is_active": is_active,
                 "status": "online" if is_active else "offline",
@@ -94,8 +93,12 @@ class SearchTimeRange(BaseModel):
 class SearchStartParams(BaseModel):
     """탐색 시작에 필요한 상세 파라미터"""
     raw_text: str
+    request_time: str # 백엔드 요청 시점 (ISO 8601)
     time_range: SearchTimeRange
     cctv_ids: List[str]
+    extra_metadata: Optional[Dict[str, Any]] = Field(default=None, alias="metadata") # [추가]
+    
+    model_config = ConfigDict(populate_by_name=True, from_attributes=True)
 
 class SearchStartRequest(BaseModel):
     """AI 엔진에 탐색 시작을 요청하는 최상위 스키마"""
@@ -111,10 +114,13 @@ class SearchSessionRead(BaseModel):
     cctvs: Optional[List[str]]
     search_start_time: Optional[datetime]
     search_end_time: Optional[datetime]
-    # [피드백 반영] status 필드 삭제
+    status: Optional[str] = "created"
+    completed_cctvs: Optional[List[str]] = None
+    extra_metadata: Optional[Any] = Field(None, alias="metadata") # [추가]
+    auth_token: Optional[str] = None # Edge/Main AI 인증용 키
     created_at: datetime
     filters: Optional[dict] = None
-    model_config = ConfigDict(from_attributes=True)
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
 # --- 후보군(객체 발견) 관련 스키마 ---
 class CandidateImageRead(BaseModel):
@@ -144,12 +150,14 @@ class CandidateRead(BaseModel):
     search_session_id: Optional[int]
     cctv_db_id: Optional[int] # 내부 DB ID
     siglip_score: Optional[float]
+    edge_score: Optional[float] # [추가] 엣지 점수
     created_at: datetime
     images: List[CandidateImageRead] = []
     clips: List[CandidateClipRead] = []
     cctv: Optional[CCTVRead] = None
+    extra_metadata: Optional[Any] = Field(None, alias="metadata") # [추가]
     
-    model_config = ConfigDict(from_attributes=True)
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
     @computed_field
     @property
@@ -169,6 +177,18 @@ class CandidateRead(BaseModel):
         """프론트엔드에서 사용하는 카메라 이름 필드"""
         return self.cctv.label if self.cctv else None
 
+# --- Edge 콜백 메타데이터 스키마 ---
+class EdgeMetadata(BaseModel):
+    """
+    Edge 장치가 발견된 객체(Raw Data)를 백엔드로 업로드할 때 
+    metadata 필드(JSON)에 담아 보낼 정보들을 정의합니다.
+    """
+    search_id: str          # 탐색 세션 ID
+    cctv_id: str            # CCTV 관리 ID (CAM01 등)
+    event_uid: str          # 이벤트 고유 ID (파일명으로 사용)
+    clip_start_time: datetime  # 영상 클립 시작 시각
+    clip_end_time: datetime    # 영상 클립 종료 시각
+
 # --- 실시간 후보군 스키마 ---
 class RealtimeCandidateRead(BaseModel):
     """실시간으로 발견된 후보 정보 조회 응답 스키마"""
@@ -176,8 +196,10 @@ class RealtimeCandidateRead(BaseModel):
     event_uid: str
     search_session_id: Optional[int]
     cctv_db_id: Optional[int]
+    edge_score: Optional[float] # [추가] 엣지 점수
+    extra_metadata: Optional[Any] = Field(None, alias="metadata") # [추가]
     created_at: datetime
-    model_config = ConfigDict(from_attributes=True)
+    model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
 # --- AI 콜백 요청 스키마 ---
 class AICallbackRequest(BaseModel):
@@ -190,6 +212,8 @@ class AICallbackRequest(BaseModel):
     cctv_id: str            # 객체가 발견된 CCTV의 관리 ID (예: CAM01)
     event_uid: str          # 발견된 이벤트의 고유 ID (파일명으로 사용됨)
     siglip_score: float     # AI 모델이 계산한 유사도 점수 (0.0 ~ 1.0)
+    edge_score: Optional[float] = None # [추가] 엣지에서 계산한 점수
+    embedding: Optional[List[float]] = None    # [추가] pgvector 저장을 위한 벡터값 (512차원)
     duration_sec: Optional[float] = None    # 발견 전후 영상 클립의 길이 (초 단위)
     clip_start_time: Optional[datetime] = None # 클립 시작 시각 (ISO8601)
     clip_end_time: Optional[datetime] = None   # 클립 종료 시각 (ISO8601)
@@ -200,7 +224,7 @@ class SearchCompleteRequest(BaseModel):
     프론트엔드에 탐색 종료 및 자동 정렬 시점을 알리는 트리거로 사용됩니다.
     """
     search_id: str          # 종료된 탐색 작업의 고유 ID
-    complete: bool          # 탐색 종료 여부 (기본적으로 True)
+    cctv_id: str            # 탐색을 마친 CCTV의 ID
 
 # --- 사용자 및 토큰 관련 스키마 ---
 class UserRead(BaseModel):
