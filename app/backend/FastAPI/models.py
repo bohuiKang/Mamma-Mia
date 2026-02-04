@@ -42,6 +42,7 @@ class SearchSession(SQLModel, table=True):
     auth_token_hash: Optional[str] = Field(default=None, index=True) # Edge/Main AI 인증용 키 (해시 저장)
     token_expires_at: Optional[datetime] = Field(default=None) # 토큰 만료 시간 (권장: 1시간)
     created_at: datetime = Field(default_factory=get_current_time) # 기록 생성 시각
+    extra_metadata: Optional[Any] = Field(default=None, sa_column=Column("metadata", sa.JSON)) # [추가]
 
     # 관계 설정
     user: Optional[User] = Relationship(back_populates="sessions")
@@ -150,5 +151,6 @@ class RealtimeCandidate(SQLModel, table=True):
 
     # 관계 설정
     search_session: Optional[SearchSession] = Relationship(back_populates="realtime_candidates")
+    cctv: Optional["CCTV"] = Relationship() # [추가] CCTV 관계 추가
     images: List[CandidateImage] = Relationship(back_populates="realtime_candidate")
     clips: List[CandidateClip] = Relationship(back_populates="realtime_candidate")

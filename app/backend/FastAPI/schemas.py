@@ -3,25 +3,20 @@ from typing import Optional, List, Dict, Any
 from datetime import datetime
 
 # --- CCTV 관련 스키마 ---
-class CCTVBase(BaseModel):
-    """CCTV 기본 정보를 담는 베이스 스키마"""
+
+class CCTVCreate(BaseModel):
+    """CCTV 신규 등록 시 사용하는 요청 스키마"""
     cctv_id: str
-    name: Optional[str] = Field(default=None, alias="label")
-    location_name: Optional[str] = Field(default=None, alias="location")
+    label: str
+    location_name: Optional[str] = None
     is_active: bool = True
     x_pos: float = 0.0
     y_pos: float = 0.0
 
-    model_config = ConfigDict(populate_by_name=True, from_attributes=True)
-
-class CCTVCreate(CCTVBase):
-    """CCTV 등록 요청 시 사용하는 스키마"""
-    pass
-
 class CCTVUpdate(BaseModel):
-    """CCTV 정보 수정 요청 시 사용하는 스키마"""
-    name: Optional[str] = Field(default=None, alias="label")
-    location_name: Optional[str] = Field(default=None, alias="location")
+    """CCTV 정보 수정 시 사용하는 요청 스키마 (Partial Update 지원)"""
+    label: Optional[str] = None
+    location_name: Optional[str] = None
     is_active: Optional[bool] = None
     x_pos: Optional[float] = None
     y_pos: Optional[float] = None
@@ -32,7 +27,7 @@ class CCTVRead(BaseModel):
     """CCTV 정보 조회 시 사용하는 응답 스키마"""
     id: int
     cctv_id: str
-    name: Optional[str] = None
+    label: Optional[str] = None
     location_name: Optional[str] = None
     is_active: bool
     status: str = "online" 
@@ -43,22 +38,31 @@ class CCTVRead(BaseModel):
     @classmethod
     def from_model(cls, data):
         """DB 모델의 필드명을 API 스펙에 맞게 변환하는 벨리데이터"""
-        if hasattr(data, "label") or (isinstance(data, dict) and "label" in data):
-            label = getattr(data, "label", None) if hasattr(data, "label") else data.get("label")
-            location = getattr(data, "location", None) if hasattr(data, "location") else data.get("location")
-            is_active = getattr(data, "is_active", True) if hasattr(data, "is_active") else data.get("is_active", True)
-            x_pos = getattr(data, "x_pos", 0.0) if hasattr(data, "x_pos") else data.get("x_pos", 0.0)
-            y_pos = getattr(data, "y_pos", 0.0) if hasattr(data, "y_pos") else data.get("y_pos", 0.0)
+        # [통일] CCTV 모델 인스턴스 또는 딕셔너리로부터 필드 추출
+        if hasattr(data, "cctv_id") or (isinstance(data, dict) and "cctv_id" in data):
+            # [수정]getattr로 값을 가져오되, 만약 값이 None이면 기본값을 사용하도록 보완
+            _id = getattr(data, "id", None) if hasattr(data, "id") else data.get("id")
+            _cctv_id = getattr(data, "cctv_id", None) if hasattr(data, "cctv_id") else data.get("cctv_id")
+            _label = getattr(data, "label", None) if hasattr(data, "label") else data.get("label")
+            _location = getattr(data, "location", None) if hasattr(data, "location") else data.get("location")
+            if _location is None and isinstance(data, dict):
+                _location = data.get("location_name")
+            
+            _is_active = getattr(data, "is_active", True) if hasattr(data, "is_active") else data.get("is_active", True)
+            if _is_active is None: _is_active = True
+            
+            _x = getattr(data, "x_pos", 0.0) if hasattr(data, "x_pos") else data.get("x_pos", 0.0)
+            _y = getattr(data, "y_pos", 0.0) if hasattr(data, "y_pos") else data.get("y_pos", 0.0)
             
             return {
-                "id": getattr(data, "id", None) if hasattr(data, "id") else data.get("id"),
-                "cctv_id": getattr(data, "cctv_id", None) if hasattr(data, "cctv_id") else data.get("cctv_id"),
-                "name": label, # Return as 'name' for the frontend
-                "location_name": location,
-                "is_active": is_active,
-                "status": "online" if is_active else "offline",
-                "x_pos": float(x_pos) if x_pos is not None else 0.0,
-                "y_pos": float(y_pos) if y_pos is not None else 0.0
+                "id": _id if _id is not None else 0,
+                "cctv_id": _cctv_id if _cctv_id is not None else "UNKNOWN",
+                "label": _label if _label is not None else "알 수 없는 카메라",
+                "location_name": _location if _location is not None else "",
+                "is_active": _is_active,
+                "status": "online" if _is_active else "offline",
+                "x_pos": float(_x) if _x is not None else 0.0,
+                "y_pos": float(_y) if _y is not None else 0.0
             }
         return data
 
@@ -96,7 +100,7 @@ class SearchStartParams(BaseModel):
     request_time: str # 백엔드 요청 시점 (ISO 8601)
     time_range: SearchTimeRange
     cctv_ids: List[str]
-    extra_metadata: Optional[Dict[str, Any]] = Field(default=None, alias="metadata") # [추가]
+    extra_metadata: Optional[Dict[str, Any]] = Field(default=None, validation_alias="metadata", serialization_alias="metadata") # [추가]
     
     model_config = ConfigDict(populate_by_name=True, from_attributes=True)
 
@@ -116,7 +120,7 @@ class SearchSessionRead(BaseModel):
     search_end_time: Optional[datetime]
     status: Optional[str] = "created"
     completed_cctvs: Optional[List[str]] = None
-    extra_metadata: Optional[Any] = Field(None, alias="metadata") # [추가]
+    extra_metadata: Optional[Any] = Field(None, serialization_alias="metadata") # [추가]
     auth_token: Optional[str] = None # Edge/Main AI 인증용 키
     created_at: datetime
     filters: Optional[dict] = None
@@ -155,7 +159,7 @@ class CandidateRead(BaseModel):
     images: List[CandidateImageRead] = []
     clips: List[CandidateClipRead] = []
     cctv: Optional[CCTVRead] = None
-    extra_metadata: Optional[Any] = Field(None, alias="metadata") # [추가]
+    extra_metadata: Optional[Any] = Field(None, serialization_alias="metadata") # [추가]
     
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
@@ -197,7 +201,7 @@ class RealtimeCandidateRead(BaseModel):
     search_session_id: Optional[int]
     cctv_db_id: Optional[int]
     edge_score: Optional[float] # [추가] 엣지 점수
-    extra_metadata: Optional[Any] = Field(None, alias="metadata") # [추가]
+    extra_metadata: Optional[Any] = Field(None, serialization_alias="metadata") # [추가]
     created_at: datetime
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
@@ -217,6 +221,7 @@ class AICallbackRequest(BaseModel):
     duration_sec: Optional[float] = None    # 발견 전후 영상 클립의 길이 (초 단위)
     clip_start_time: Optional[datetime] = None # 클립 시작 시각 (ISO8601)
     clip_end_time: Optional[datetime] = None   # 클립 종료 시각 (ISO8601)
+    metadata: Optional[Dict[str, Any]] = None # [추가] AI가 보낸 추가 메타데이터
 
 class SearchCompleteRequest(BaseModel):
     """
