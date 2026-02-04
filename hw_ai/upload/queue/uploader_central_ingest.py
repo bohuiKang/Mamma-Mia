@@ -14,6 +14,13 @@ from .uploader_mock import UploadResult
 # Cloudflare: 524 (timeout)도 재시도 대상으로 취급
 RETRY_STATUS = {502, 503, 504, 524}
 
+def _guess_thumb_mime(fp: Path) -> str:
+    ext = fp.suffix.lower()
+    if ext == ".png":
+        return "image/png"
+    return "image/jpeg"
+
+
 
 @dataclass
 class CentralIngestUploaderConfig:
@@ -58,6 +65,15 @@ class CentralIngestUploader:
                 mb = clip_size / (1024 * 1024)
                 return UploadResult(ok=False, error_type="unknown", error_message=f"clip too large (>=100MB): {mb:.2f}MB")
 
+            # Cloudflare request size: 100MB strict (total request size)
+            meta_size = meta_fp.stat().st_size
+            thumb_size = thumb_fp.stat().st_size
+            total_size = meta_size + thumb_size + clip_size
+            if total_size >= 100 * 1024 * 1024:
+                mb = total_size / (1024 * 1024)
+                return UploadResult(ok=False, error_type="unknown", error_message=f"request too large (>=100MB): {mb:.2f}MB")
+            # Cloudflare request size: 100MB strict (request total can exceed)
+
             meta: Dict[str, Any] = json.loads(meta_fp.read_text(encoding="utf-8"))
             idem_key = _build_idempotency_key(meta)
 
@@ -74,7 +90,7 @@ class CentralIngestUploader:
                 "metadata": meta_fp.read_text(encoding="utf-8"),
             }
             files = {
-                "thumbnail": ("thumb.jpg", thumb_fp.read_bytes(), "image/jpeg"),
+                "thumbnail": ("thumb.jpg", thumb_fp.read_bytes(), _guess_thumb_mime(thumb_fp)),
                 "clip": ("clip.mp4", clip_fp.read_bytes(), "video/mp4"),
             }
 
