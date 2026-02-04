@@ -207,6 +207,7 @@ export const useSearchStore = create<SearchStore>()(
             search_id: `search-${Date.now()}`,
             search_params: {
               raw_text: state.query,
+              request_time: new Date().toISOString(),
               time_range: {
                 search_start_time: state.startDateTime,
                 search_end_time: state.useCurrentTime ? new Date().toISOString().slice(0, 16) : state.endDateTime

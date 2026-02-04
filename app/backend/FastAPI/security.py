@@ -40,3 +40,15 @@ def decode_access_token(token: str):
         return payload
     except JWTError:
         return None
+
+# --- API 토큰 보안 전용 (SHA-256) ---
+# [피드백 반영] 비밀번호용 bcrypt보다 연산이 빠른 SHA-256을 사용하여 AI 콜백 부하를 줄임
+import hashlib
+
+def hash_token(token: str) -> str:
+    """API 토큰을 SHA-256으로 해싱합니다."""
+    return hashlib.sha256(token.encode()).hexdigest()
+
+def verify_token_hash(token: str, hashed_token: str) -> bool:
+    """입력된 토큰과 해싱된 토큰이 일치하는지 확인합니다."""
+    return hash_token(token) == hashed_token

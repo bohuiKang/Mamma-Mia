@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect, File, UploadFile, Form, BackgroundTasks
+from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect, File, UploadFile, Form, BackgroundTasks, Header
 from sqlmodel import Session, select
 from typing import List, Optional, Dict
 import os
@@ -7,11 +7,14 @@ import anyio
 import json
 import shutil
 import asyncio
+import secrets
+import httpx
 from datetime import datetime, timedelta
+from security import get_password_hash, verify_password, hash_token, verify_token_hash
 
 from database import get_session, engine
 from models import SearchSession, AuditLog, User, Candidate, CandidateImage, CandidateClip, CCTV, RealtimeCandidate
-from schemas import SearchSessionRead, SearchCreate, SearchStartRequest, AICallbackRequest, CandidateRead, CCTVRead, SearchCompleteRequest
+from schemas import SearchSessionRead, SearchCreate, SearchStartRequest, SearchStartParams, AICallbackRequest, CandidateRead, CCTVRead, SearchCompleteRequest
 from dependencies import get_current_user
 
 router = APIRouter()
@@ -94,6 +97,12 @@ async def start_search(request: SearchStartRequest, background_tasks: Background
     except:
         start_time = end_time = datetime.now()
 
+    auth_token = secrets.token_urlsafe(32)
+    auth_token = secrets.token_urlsafe(32)
+    # [보안 강화] 토큰은 해시화하여 저장 (AI 콜백 성능을 위해 SHA-256 사용)
+    auth_token_hash = hash_token(auth_token)
+    token_expires_at = datetime.now() + timedelta(hours=1)
+
     new_session = SearchSession(
         search_id=request.search_id,
         user_id=current_user.id,
@@ -101,18 +110,56 @@ async def start_search(request: SearchStartRequest, background_tasks: Background
         cctvs=request.search_params.cctv_ids,
         search_start_time=start_time,
         search_end_time=end_time,
-        request_time=datetime.now()
-        # [피드백 반영] status 필드 할당 제거
+        request_time=datetime.now(),
+        auth_token_hash=auth_token_hash,
+        token_expires_at=token_expires_at,
+        extra_metadata=request.search_params.extra_metadata # [추가]
     )
     db.add(new_session)
     db.add(AuditLog(user_id=current_user.id, user_name=current_user.username, action_type="SEARCH_START", resource="SEARCH", resource_id=request.search_id, details=f"탐색 시작: {request.search_params.raw_text}"))
     db.commit()
 
+    # Edge 장치들에게 탐색 작업 명령 전송 (비동기)
+    background_tasks.add_task(notify_edge_devices, request.search_id, request.search_params, auth_token)
+
     # [테스트용 데모 로직] development 환경인 경우 가짜 데이터를 실시간처럼 쏴줍니다.
     if os.getenv("ENV", "development").lower() == "development":
         background_tasks.add_task(run_demo_search, request.search_id)
 
-    return {"message": "Search started", "search_id": request.search_id}
+    return {"message": "Search started", "search_id": request.search_id, "auth_token": auth_token}
+
+async def notify_edge_devices(search_id: str, params: SearchStartParams, auth_token: str):
+    """
+    선택된 각 CCTV(Edge) 장치에게 탐색 시작 명령을 전송합니다.
+    """
+    from database import engine
+    from sqlmodel import Session as SQLSession
+    with SQLSession(engine) as db:
+        for cctv_id in params.cctv_ids:
+            cctv = db.exec(select(CCTV).where(CCTV.cctv_id == cctv_id)).first()
+            if not cctv or not cctv.edge_url:
+                print(f"[Edge Notification] CCTV {cctv_id} skip: URL 없음")
+                continue
+            
+            try:
+                # [Edge API 스펙] 각 엣지별로 해당 카메라 ID만 전송
+                async with httpx.AsyncClient(timeout=5.0) as client:
+                    await client.post(
+                        f"{cctv.edge_url}/api/v1/edge/search/start",
+                        json={
+                            "search_id": search_id,
+                            "request_time": params.request_time, # 백엔드 요청 시각
+                            "raw_text": params.raw_text,
+                            "search_start_time": params.time_range.search_start_time,
+                            "search_end_time": params.time_range.search_end_time,
+                            "cctv_id": cctv_id, # 대상 엣지 자신의 ID만 전송
+                            "extra_metadata": params.extra_metadata # [추가]
+                        },
+                        headers={"Authorization": f"Bearer {auth_token}"}
+                    )
+                    print(f"[Edge Notification] Success: {cctv_id}")
+            except Exception as e:
+                print(f"[Edge Notification] Error to {cctv_id}: {str(e)}")
 
 async def run_demo_search(search_id: str):
     """
@@ -191,9 +238,9 @@ async def run_demo_search(search_id: str):
                 
                 # 메인 후보 데이터 생성
                 if item["priority"] == 1:
-                    entry = RealtimeCandidate(event_uid=unique_uid, search_session_id=session.id, cctv_db_id=cctv.id if cctv else None, created_at=discovery_time)
+                    entry = RealtimeCandidate(event_uid=unique_uid, search_session_id=session.id, cctv_db_id=cctv.id if cctv else None, cctv_id=item["cam"], edge_score=0.85, created_at=discovery_time)
                 else:
-                    entry = Candidate(event_uid=unique_uid, search_session_id=session.id, cctv_db_id=cctv.id if cctv else None, siglip_score=item["score"], created_at=discovery_time)
+                    entry = Candidate(event_uid=unique_uid, search_session_id=session.id, cctv_db_id=cctv.id if cctv else None, cctv_id=item["cam"], siglip_score=item["score"], edge_score=0.85, created_at=discovery_time)
                 
                 db_sub.add(entry); db_sub.flush(); db_sub.refresh(entry)
 
@@ -248,7 +295,6 @@ async def stop_search(request: dict, db: Session = Depends(get_session), current
     # status 필드가 제거되었으므로, 중단 로그만 기록하거나 필요한 경우 다른 방식으로 플래그 관리
     db.add(AuditLog(user_id=current_user.id, user_name=current_user.username, action_type="SEARCH_STOP", resource="SEARCH", resource_id=search_id, details=f"탐색 중단: {session.raw_text}"))
     db.commit()
-    return {"message": "Stopped", "search_id": search_id}
 
 # --- AI 결과 수신 (콜백) ---
 
@@ -257,14 +303,29 @@ async def ai_callback(
     data: str = Form(...), 
     image_file: Optional[UploadFile] = File(None), 
     video_file: Optional[UploadFile] = File(None), 
+    authorization: str = Header(None),
     db: Session = Depends(get_session)
 ):
-    """ AI 분석 결과를 파일과 함께 백엔드로 전송하는 콜백 엔드포인트입니다. """
+    """ Main AI로부터 정제/검증된 분석 결과를 수신하는 콜백 엔드포인트입니다. """
+    # 1. 인증 확인
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Missing or invalid Authorization header")
+    
+    token = authorization.split(" ")[1]
+
+    # 2. 결과 파싱
     try: cb = AICallbackRequest.parse_raw(data)
     except Exception as e: raise HTTPException(status_code=400, detail=str(e))
     
+    # 3. 세션 및 토큰 검증
     session = db.exec(select(SearchSession).where(SearchSession.search_id == cb.search_id)).first()
     if not session: raise HTTPException(status_code=404, detail="세션 없음")
+    
+    # [보안 강화] 해시 검증 (성능을 위해 SHA-256 사용)
+    if not verify_token_hash(token, session.auth_token_hash):
+        raise HTTPException(status_code=403, detail="잘못된 인증 토큰입니다.")
+    if session.token_expires_at and datetime.now() > session.token_expires_at:
+        raise HTTPException(status_code=403, detail="인증 토큰이 만료되었습니다. (TTL 초과)")
 
     # [피드백 반영] 문자열 cctv_id를 통해 실제 DB의 CCTV 객체(PK) 조회
     cctv_record = db.exec(select(CCTV).where(CCTV.cctv_id == cb.cctv_id)).first()
@@ -286,9 +347,27 @@ async def ai_callback(
 
     discovery_time = cb.clip_start_time or datetime.now()
     if cb.priority == 1:
-        entry = RealtimeCandidate(event_uid=cb.event_uid, search_session_id=session.id, cctv_db_id=cctv_db_id, created_at=discovery_time)
+        entry = RealtimeCandidate(
+            event_uid=cb.event_uid, 
+            search_session_id=session.id, 
+            cctv_db_id=cctv_db_id, 
+            cctv_id=cb.cctv_id, # [추가] 비즈니스 ID 저장
+            edge_score=cb.edge_score, # [추가] 엣지 점수 저장
+            created_at=discovery_time,
+            extra_metadata=cb.metadata # [추가]
+        )
     else:
-        entry = Candidate(event_uid=cb.event_uid, search_session_id=session.id, cctv_db_id=cctv_db_id, siglip_score=cb.siglip_score, created_at=discovery_time)
+        entry = Candidate(
+            event_uid=cb.event_uid, 
+            search_session_id=session.id, 
+            cctv_db_id=cctv_db_id, 
+            cctv_id=cb.cctv_id, # [추가] 비즈니스 ID 저장
+            siglip_score=cb.siglip_score, 
+            edge_score=cb.edge_score, # [추가] 엣지 점수 저장
+            embedding=cb.embedding,     # [추가] 벡터값 저장
+            created_at=discovery_time,
+            extra_metadata=cb.metadata # [추가]
+        )
     
     db.add(entry); db.flush(); db.refresh(entry)
 
@@ -323,25 +402,66 @@ async def ai_callback(
     return {"message": "Recorded", "id": entry.id}
 
 @router.post("/callback/complete", response_model=dict)
-async def search_complete_callback(cb: SearchCompleteRequest, db: Session = Depends(get_session)):
+async def search_complete_callback(cb: SearchCompleteRequest, authorization: str = Header(None), db: Session = Depends(get_session)):
     """
     메인 AI가 특정 탐색 세션의 분석 종료를 알리는 콜백 API입니다.
-    종료 신호를 수신하면 즉시 웹소켓을 통해 프론트엔드에 알림을 보내어
-    정렬 UI 활성화 및 자동 정렬을 유도합니다.
     """
+    # 1. 인증 확인
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Missing Authorization header")
+    
+    token = authorization.split(" ")[1]
+
     session = db.exec(select(SearchSession).where(SearchSession.search_id == cb.search_id)).first()
     if not session: raise HTTPException(status_code=404, detail="세션 없음")
+    
+    # [보안 강화] 해시 검증
+    if not verify_token_hash(token, session.auth_token_hash):
+        raise HTTPException(status_code=403, detail="Invalid auth token")
+    if session.token_expires_at and datetime.now() > session.token_expires_at:
+        raise HTTPException(status_code=403, detail="Auth token expired")
 
-    if cb.complete:
-        # [탐색 종료 알림 브로드캐스트]
-        # 해당 세션 참여자들에게만 종료 신호를 보냅니다.
+    # [CCTV별 종료 상태 관리 - 레이스 컨디션 해결] 
+    # [피드백 반영] 여러 엣지에서 동시 콜백 시 데이터 유실을 막기 위해 
+    # 리스트를 메모리로 읽지 않고 DB 레벨에서 원자적(Atomic)으로 업데이트합니다.
+    from sqlalchemy import text
+    db.execute(
+        text("""
+            UPDATE search_sessions 
+            SET completed_cctvs = CASE 
+                WHEN completed_cctvs IS NULL THEN jsonb_build_array(:cctv_id)
+                WHEN NOT (completed_cctvs @> jsonb_build_array(:cctv_id)) THEN completed_cctvs || jsonb_build_array(:cctv_id)
+                ELSE completed_cctvs
+            END
+            WHERE search_id = :search_id
+        """),
+        {"cctv_id": cb.cctv_id, "search_id": cb.search_id}
+    )
+    db.commit()
+    db.refresh(session)
+    completed_list = session.completed_cctvs or []
+
+    # 2. 모든 CCTV가 탐색을 마쳤는지 확인
+    # 처음 탐색을 시작할 때 지정한 CCTV 목록(target_cctvs)과 현재까지 완료 신호를 보낸 목록을 비교합니다.
+    target_cctvs = set(session.cctvs) if session.cctvs else set()
+    completed_set = set(completed_list)
+
+    # 모든 대상 CCTV가 완료 신호를 보냈다면 프론트엔드에 최종 종료 신호 전송
+    if target_cctvs and target_cctvs.issubset(completed_set):
         await manager.broadcast({
             "type": "search_complete", 
             "search_id": cb.search_id
         }, search_id=cb.search_id)
-        return {"message": "Search completion broadcasted", "search_id": cb.search_id}
+        return {
+            "message": "All CCTVs completed. Search completion broadcasted.", 
+            "search_id": cb.search_id,
+            "completed_count": len(completed_set)
+        }
     
-    return {"message": "No action taken", "search_id": cb.search_id}
+    return {
+        "message": f"CCTV {cb.cctv_id} completed. Progress: {len(completed_set)}/{len(target_cctvs)}", 
+        "search_id": cb.search_id
+    }
 
 # --- 결과 조회 API ---
 
@@ -384,34 +504,41 @@ async def get_similar_candidates(db_id: int, db: Session = Depends(get_session),
     if not candidate:
         raise HTTPException(status_code=404, detail="기준 후보군을 찾을 수 없습니다. (ID: {})".format(db_id))
 
-    # 2. 운영 환경: 외부 AI 엔진 실제 연동
-    if ENV == "production":
+    # 2. 운영 환경: 백엔드 DB(PostgreSQL + pgvector)를 활용한 자체 유사도 검색
+    # [설명] 메인 AI가 준 벡터값을 DB에 저장해두었으므로, 외부 API 호출 대신 DB에서 직접 유사도 정렬을 수행합니다.
+    if ENV == "production" or (candidate.embedding is not None):
         try:
-            async with httpx.AsyncClient(timeout=5.0) as client:
-                # 메인 AI 엔진에 유사도 검색 요청 (event_uid 기반)
-                response = await client.get(
-                    f"{MAIN_AI_URL}/api/v1/search/similarity", 
-                    params={"event_uid": candidate.event_uid}
+            from sqlalchemy.orm import selectinload, joinedload
+            
+            # 기준 후보의 벡터값이 없는 경우 에러 처리
+            if candidate.embedding is None:
+                raise HTTPException(status_code=400, detail="유사도 검사를 위한 벡터 데이터가 해당 후보군에 없습니다.")
+
+            # pgvector의 cosine distance (<=>) 연산자를 사용하여 유사한 순서로 조회
+            # 거리가 작을수록 유사도가 높음
+            statement = (
+                select(Candidate)
+                .where(Candidate.search_session_id == candidate.search_session_id)
+                .where(Candidate.id != db_id) # 자기 자신 제외
+                .options(
+                    selectinload(Candidate.images), 
+                    selectinload(Candidate.clips),
+                    joinedload(Candidate.cctv)
                 )
-                
-                # 에러 핸들링
-                if response.status_code != 200:
-                    raise HTTPException(status_code=502, detail="AI 엔진으로부터 응답을 받을 수 없습니다.")
-                
-                ai_results = response.json() # 예상 구조: List[CandidateRead] 호환 데이터
-                
-                # [데이터 유효성 검증 및 매핑 로직 추가 가능]
-                # return parse_ai_response(ai_results)
-                return ai_results
+                .order_by(Candidate.embedding.cosine_distance(candidate.embedding))
+                .limit(10)
+            )
+            
+            similar_items = db.exec(statement).unique().all()
+            return similar_items
 
-        except httpx.TimeoutException:
-            raise HTTPException(status_code=504, detail="AI 엔진 응답 시간 초과")
         except Exception as e:
-            raise HTTPException(status_code=500, detail=f"유사도 검색 중 시스템 오류 발생: {str(e)}")
+            print(f"[Similarity Search] Error: {str(e)}")
+            raise HTTPException(status_code=500, detail=f"백엔드 유사도 검색 중 오류 발생: {str(e)}")
 
-    # 3. 개발 환경: DB 데이터를 시연용으로 반환
+    # 3. 개발 환경 (벡터 데이터가 없는 경우): 기본 AI 점수(siglip_score) 순으로 반환
     else:
-        # 기준 후보가 있는 세션 내에서, 다른 후보군(가짜 데이터 포함)들을 유사한 순서로 반환
+        # 기존 로직 유지 (데모용)
         from sqlalchemy.orm import selectinload, joinedload
         similar_items = db.exec(
             select(Candidate)
