@@ -5,7 +5,7 @@ import subprocess
 import sqlite3
 from typing import List
 
-from ..db.repo import SegmentRepo
+from fw_db.repo import SegmentRepo
 
 
 def ensure_ffmpeg() -> None:

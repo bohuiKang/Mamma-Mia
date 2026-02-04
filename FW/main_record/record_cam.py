@@ -4,10 +4,10 @@ import os
 import sys
 import argparse
 
-from .config import Config
-from .capture.recorder import Recorder
-from .utils.time import parse_time_any
-from .search.service import extract_clip
+from fw_config import Config
+from capture.recorder import Recorder
+from fw_utils.fw_time import parse_time_any
+from search.service import extract_clip
 
 def build_parser():
     p = argparse.ArgumentParser(description="USB CCTV Recorder + Time-range Clip Extractor (modularized)")

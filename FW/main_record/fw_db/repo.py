@@ -3,8 +3,8 @@ import sqlite3
 from dataclasses import dataclass
 from typing import List, Optional, Tuple
 
-from utils.time import now_utc, epoch_ms
-from utils.log import get_logger
+from fw_utils.fw_time import now_utc, epoch_ms
+from fw_utils.fw_log import get_logger
 
 # 레코드 객체로 돌려주기 위한 타입 정의, 불변, 읽기 전용
 @dataclass(frozen=True)

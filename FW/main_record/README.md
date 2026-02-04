@@ -145,7 +145,7 @@ h264 # codec
 
 ```bash
 python3 - <<'PY'
-from config import Config
+from fw_config import Config
 from gst.pipelines import resolve_mode, build_record_pipeline
 
 cfg = Config(
