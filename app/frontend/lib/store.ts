@@ -13,9 +13,9 @@ export type { Candidate, CCTVCamera, CircleSelection, SearchHistory };
 
 // Demo CCTV cameras (Synced with actual DB records)
 export const DEMO_CAMERAS: CCTVCamera[] = [
-  { id: "CAM01", name: "정문 입구 CCTV", x_pos: 15.50, y_pos: 45.20, status: "online", location_name: "본관 1층 정문" },
-  { id: "CAM02", name: "후문 주차장 CCTV", x_pos: 62.10, y_pos: 12.40, status: "online", location_name: "주장장 B구역" },
-  { id: "CAM03", name: "중앙 로비 CCTV", x_pos: 40.00, y_pos: 50.00, status: "online", location_name: "본관 엘리베이터 앞" },
+  { id: "CAM01", label: "정문 입구 CCTV", x_pos: 15.50, y_pos: 45.20, status: "online", location_name: "본관 1층 정문" },
+  { id: "CAM02", label: "후문 주차장 CCTV", x_pos: 62.10, y_pos: 12.40, status: "online", location_name: "주장장 B구역" },
+  { id: "CAM03", label: "중앙 로비 CCTV", x_pos: 40.00, y_pos: 50.00, status: "online", location_name: "본관 엘리베이터 앞" },
 ];
 
 export const DEMO_PAST_CANDIDATES: Candidate[] = [];
@@ -92,7 +92,7 @@ export const useSearchStore = create<SearchStore>()(
       pastCandidates: [],
       searchHistory: [],
       favorites: [],
-      cameras: DEMO_CAMERAS,
+      cameras: process.env.NODE_ENV === 'development' ? DEMO_CAMERAS : [],
       manualOverrideIds: [],
 
       fetchCameras: async () => {
@@ -103,7 +103,7 @@ export const useSearchStore = create<SearchStore>()(
             const mapped: CCTVCamera[] = response.map((item: any) => ({
               id: item.cctv_id,
               db_id: item.id,
-              name: item.name,
+              label: item.label || "",
               // Calibrated mapping for MapView zoom 15/16
               // 50% is the center (37.5665, 126.978)
               // Lat (Y): Inverse relation (top is 0%, bottom is 100%)
@@ -115,11 +115,11 @@ export const useSearchStore = create<SearchStore>()(
               status: item.status as any,
               is_active: item.is_active,
             }));
-            // Only update if we actually got results to prevent blanking during load
             if (mapped.length > 0) {
               set({ cameras: mapped });
             } else {
-              // If DB is empty, use DEMO for visual check or keep empty
+              // If DB is empty, use empty array in production, but we can keep DEMO for local dev if needed
+              // However, user specifically asked to remove them from production.
               set({ cameras: [] });
             }
           }
@@ -283,7 +283,7 @@ export const useSearchStore = create<SearchStore>()(
               const thumbnailPath = firstImage?.web_image_path;
               const videoPath = firstClip?.web_clip_path;
 
-              const displayCameraName = item.cctv?.name || item.cctv_id || "알 수 없는 카메라";
+              const displayCameraName = item.label || item.cctv_id || "알 수 없는 카메라";
 
               // [사용자 요청 반영] DB의 clip_start_time을 목록에 노출할 시간으로 매칭
               const actualTime = firstClip?.clip_start_time || item.seen_at;

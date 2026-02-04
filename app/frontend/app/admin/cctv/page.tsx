@@ -26,7 +26,7 @@ export default function CCTVManagementPage() {
     // Form State
     const [formData, setFormData] = useState({
         cctv_id: "",
-        name: "",
+        label: "",
         location_name: "",
         stream_url: "",
         x_pos: 50,
@@ -45,7 +45,7 @@ export default function CCTVManagementPage() {
             const mapped: CCTVCamera[] = response.map((item: any) => ({
                 id: item.cctv_id,
                 db_id: item.id,
-                name: item.name || item.label || "",
+                label: item.label || "",
                 location_name: item.location_name,
                 stream_url: item.stream_url,
                 x_pos: item.x_pos,
@@ -69,7 +69,7 @@ export default function CCTVManagementPage() {
             setCurrentId(cctv.db_id || null);
             setFormData({
                 cctv_id: cctv.id || "",
-                name: cctv.name || "",
+                label: cctv.label || "",
                 location_name: cctv.location_name || "",
                 stream_url: (cctv as any).stream_url || "",
                 x_pos: cctv.x_pos || 50,
@@ -82,7 +82,7 @@ export default function CCTVManagementPage() {
             setCurrentId(null);
             setFormData({
                 cctv_id: "",
-                name: "",
+                label: "",
                 location_name: "",
                 stream_url: "",
                 x_pos: 50,
@@ -240,7 +240,7 @@ export default function CCTVManagementPage() {
                                 cctvs.map((camera) => (
                                     <TableRow key={camera.id} className="border-slate-800 hover:bg-slate-800/30 transition-colors h-16">
                                         <TableCell className="font-mono text-slate-400 pl-6">{camera.id}</TableCell>
-                                        <TableCell className="font-medium">{camera.name}</TableCell>
+                                        <TableCell className="font-medium">{camera.label}</TableCell>
                                         <TableCell className="text-slate-400">{camera.location_name || "-"}</TableCell>
                                         <TableCell className="text-slate-500 text-xs font-mono">X:{camera.x_pos?.toFixed(1)}% Y:{camera.y_pos?.toFixed(1)}%</TableCell>
                                         <TableCell>
@@ -343,8 +343,8 @@ export default function CCTVManagementPage() {
                                     <div className="space-y-2">
                                         <Label className="text-[11px] text-slate-400 font-bold uppercase tracking-wider ml-1">Name</Label>
                                         <Input
-                                            value={formData.name || ""}
-                                            onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                                            value={formData.label || ""}
+                                            onChange={(e) => setFormData({ ...formData, label: e.target.value })}
                                             placeholder="중앙광장 A"
                                             className="bg-slate-800/80 border-slate-600 focus:border-orange-500 focus:ring-1 focus:ring-orange-500/30 h-12 px-5 rounded-2xl text-sm text-white placeholder:text-slate-500 shadow-inner"
                                         />

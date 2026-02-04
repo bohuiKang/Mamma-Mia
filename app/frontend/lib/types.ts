@@ -2,7 +2,7 @@
 export interface CCTVCamera {
   id: string; // This might be the logical ID "C-001" or the DB ID. The frontend seems to use string IDs.
   db_id?: number; // DB primary key
-  name: string;
+  label: string;
   lat?: number; // Keeping for backward compatibility if needed, but we use x/y now
   lng?: number;
   x_pos?: number; // 0-100 percentage

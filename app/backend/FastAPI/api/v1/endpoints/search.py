@@ -167,6 +167,9 @@ async def run_demo_search(search_id: str):
     탐색 시작 후 몇 초 간격으로 데모 데이터(images/clips)를 전송하여
     실시간 수집 및 정렬 UI를 테스트할 수 있게 합니다.
     """
+    if os.getenv("ENV", "development").lower() == "production":
+        return
+
     await asyncio.sleep(3) # 프론트엔드 로딩 대기
     
     # storage/candidates/template 폴더의 고정 데이터 사용
@@ -240,7 +243,19 @@ async def run_demo_search(search_id: str):
                 if item["priority"] == 1:
                     entry = RealtimeCandidate(event_uid=unique_uid, search_session_id=session.id, cctv_db_id=cctv.id if cctv else None, cctv_id=item["cam"], edge_score=0.85, created_at=discovery_time)
                 else:
-                    entry = Candidate(event_uid=unique_uid, search_session_id=session.id, cctv_db_id=cctv.id if cctv else None, cctv_id=item["cam"], siglip_score=item["score"], edge_score=0.85, created_at=discovery_time)
+                    # [피드백 반영] 테스팅을 위해 512차원 가짜 벡터(랜덤 데이터) 생성하여 저장
+                    import random
+                    dummy_vector = [random.uniform(-1, 1) for _ in range(512)]
+                    entry = Candidate(
+                        event_uid=unique_uid, 
+                        search_session_id=session.id, 
+                        cctv_db_id=cctv.id if cctv else None, 
+                        cctv_id=item["cam"], 
+                        siglip_score=item["score"], 
+                        edge_score=0.85, 
+                        embedding=dummy_vector, # 가짜 고차원 벡터 주입
+                        created_at=discovery_time
+                    )
                 
                 db_sub.add(entry); db_sub.flush(); db_sub.refresh(entry)
 
@@ -257,7 +272,17 @@ async def run_demo_search(search_id: str):
                 if item["priority"] == 2:
                     for i in range(1, 3):
                         sim_uid = f"SIM_{i}_{unique_uid}"
-                        sim_entry = Candidate(event_uid=sim_uid, search_session_id=session.id, cctv_db_id=cctv.id if cctv else None, siglip_score=item["score"] - (i * 0.05), created_at=discovery_time - timedelta(minutes=i*10))
+                        # [피드백 반영] 유사 아이템들에게도 랜덤 벡터와 cctv_id를 부여하여 검색 결과에 나오도록 수정
+                        sim_vector = [random.uniform(-1, 1) for _ in range(512)]
+                        sim_entry = Candidate(
+                            event_uid=sim_uid, 
+                            search_session_id=session.id, 
+                            cctv_db_id=cctv.id if cctv else None, 
+                            cctv_id=item["cam"], # cctv_id 명시
+                            siglip_score=item["score"] - (i * 0.05), 
+                            embedding=sim_vector, # 벡터 주입
+                            created_at=discovery_time - timedelta(minutes=i*10)
+                        )
                         db_sub.add(sim_entry); db_sub.flush(); db_sub.refresh(sim_entry)
                         sim_img = CandidateImage(candidate_id=sim_entry.id, web_image_path=img_web)
                         db_sub.add(sim_img); db_sub.commit()
@@ -391,7 +416,7 @@ async def ai_callback(
             "id": cb.event_uid, 
             "dbId": entry.id, 
             "cameraId": cb.cctv_id, 
-            "cameraName": cctv_record.name if cctv_record else cb.cctv_id,
+            "cameraName": cctv_record.label if cctv_record else cb.cctv_id,
             "seen_at": discovery_time.isoformat(), 
             "similarity": cb.siglip_score if cb.priority == 2 else 0, 
             "thumbnailUrl": img_web, 
@@ -492,53 +517,59 @@ async def get_similar_candidates(db_id: int, db: Session = Depends(get_session),
     - 운영 환경(production): 외부 AI 엔진에 실시간 질의하여 결과 중계
     - 개발 환경(development): DB 내 데이터를 활용한 Mock 데이터 반환 (프론트/백엔드 인터페이스 확인용)
     """
-    import httpx
-    ENV = os.getenv("ENV", "development").lower()
-    MAIN_AI_URL = os.getenv("MAIN_AI_URL", "http://localhost:5000")
-
-    # 1. 기준 후보군 확인 (과거 또는 실시간 테이블에서 검색)
-    candidate = db.get(Candidate, db_id)
-    if not candidate:
-        candidate = db.get(RealtimeCandidate, db_id)
+    try:
+        import httpx
+        ENV = os.getenv("ENV", "development").lower()
+        MAIN_AI_URL = os.getenv("MAIN_AI_URL", "http://localhost:5000")
         
-    if not candidate:
-        raise HTTPException(status_code=404, detail="기준 후보군을 찾을 수 없습니다. (ID: {})".format(db_id))
+        print(f"[Similarity Search] Start for ID: {db_id}, ENV: {ENV}")
 
-    # 2. 운영 환경: 백엔드 DB(PostgreSQL + pgvector)를 활용한 자체 유사도 검색
-    # [설명] 메인 AI가 준 벡터값을 DB에 저장해두었으므로, 외부 API 호출 대신 DB에서 직접 유사도 정렬을 수행합니다.
-    if ENV == "production" or (candidate.embedding is not None):
-        try:
-            from sqlalchemy.orm import selectinload, joinedload
+        # 1. 기준 후보군 확인 (과거 또는 실시간 테이블에서 검색)
+        candidate = db.get(Candidate, db_id)
+        if not candidate:
+            candidate = db.get(RealtimeCandidate, db_id)
             
-            # 기준 후보의 벡터값이 없는 경우 에러 처리
-            if candidate.embedding is None:
-                raise HTTPException(status_code=400, detail="유사도 검사를 위한 벡터 데이터가 해당 후보군에 없습니다.")
+        if not candidate:
+            print(f"[Similarity Search] Candidate {db_id} not found.")
+            raise HTTPException(status_code=404, detail="기준 후보군을 찾을 수 없습니다. (ID: {})".format(db_id))
 
-            # pgvector의 cosine distance (<=>) 연산자를 사용하여 유사한 순서로 조회
-            # 거리가 작을수록 유사도가 높음
-            statement = (
-                select(Candidate)
-                .where(Candidate.search_session_id == candidate.search_session_id)
-                .where(Candidate.id != db_id) # 자기 자신 제외
-                .options(
-                    selectinload(Candidate.images), 
-                    selectinload(Candidate.clips),
-                    joinedload(Candidate.cctv)
+        print(f"[Similarity Search] Found candidate: {candidate.event_uid}, Session: {candidate.search_session_id}")
+
+        # 2. 벡터 검색 로직: 백엔드 DB(PostgreSQL + pgvector)를 활용한 자체 유사도 검색
+        # [수정] 이제 더미 데이터에도 벡터가 들어가므로, ENV에 상관없이 벡터만 있으면 실제 검색 엔진을 수행합니다.
+        embedding = getattr(candidate, "embedding", None)
+        
+        if embedding is not None:
+            print(f"[Similarity Search] Using Vector Search for {db_id}")
+            try:
+                from sqlalchemy.orm import selectinload, joinedload
+                
+                # pgvector의 cosine distance (<=>) 연산자를 사용하여 유사한 순서로 조회
+                # 거리가 작을수록 유사도가 높음
+                statement = (
+                    select(Candidate)
+                    .where(Candidate.search_session_id == candidate.search_session_id)
+                    .where(Candidate.id != db_id) # 자기 자신 제외
+                    .options(
+                        selectinload(Candidate.images), 
+                        selectinload(Candidate.clips),
+                        joinedload(Candidate.cctv)
+                    )
+                    .order_by(Candidate.embedding.cosine_distance(embedding))
+                    .limit(10)
                 )
-                .order_by(Candidate.embedding.cosine_distance(candidate.embedding))
-                .limit(10)
-            )
-            
-            similar_items = db.exec(statement).unique().all()
-            return similar_items
+                
+                similar_items = db.exec(statement).unique().all()
+                print(f"[Similarity Search] Vector results count: {len(similar_items)}")
+                return similar_items
 
-        except Exception as e:
-            print(f"[Similarity Search] Error: {str(e)}")
-            raise HTTPException(status_code=500, detail=f"백엔드 유사도 검색 중 오류 발생: {str(e)}")
+            except Exception as e:
+                print(f"[Similarity Search] Vector Search Error: {str(e)}")
+                # 에러 발생 시 로그만 남기고 3번(개발 환경 로직)으로 폴백하도록 함
+                pass
 
-    # 3. 개발 환경 (벡터 데이터가 없는 경우): 기본 AI 점수(siglip_score) 순으로 반환
-    else:
-        # 기존 로직 유지 (데모용)
+        # 3. 개발 환경 또는 벡터 데이터가 없는 경우: 기본 AI 점수(siglip_score) 순으로 반환
+        print(f"[Similarity Search] Falling back to Score Search for {db_id}")
         from sqlalchemy.orm import selectinload, joinedload
         similar_items = db.exec(
             select(Candidate)
@@ -552,4 +583,11 @@ async def get_similar_candidates(db_id: int, db: Session = Depends(get_session),
             .order_by(Candidate.siglip_score.desc())
             .limit(10)
         ).unique().all()
+        print(f"[Similarity Search] Score results count: {len(similar_items)}")
         return similar_items
+
+    except Exception as e:
+        import traceback
+        print(f"[Similarity Search] CRITICAL ERROR: {str(e)}")
+        print(traceback.format_exc())
+        raise HTTPException(status_code=500, detail=f"백엔드 유사도 검색 중 치명적 오류 발생: {str(e)}")
