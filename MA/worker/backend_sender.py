@@ -28,6 +28,7 @@ def send_to_backend(
     payload = {
         "event_uid": event_uid,
         "cctv_id": metadata.get("cctv_id"),
+        "event_id": metadata.get("event_id"),
         "search_id": metadata.get("search_id"),
         "priority": metadata.get("priority"),
         "siglip_score": siglip_score,

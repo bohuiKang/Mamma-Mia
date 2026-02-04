@@ -110,12 +110,18 @@ async def process_one_event(
         # --- 6. 백엔드 전송 ---
         async with aiofiles.open(vid_path, "rb") as f:
             clip_binary = await f.read()
-
+        
+        cctv_id, event_id = pk.split('_', 1)
+        
         metadata = {
-            "cctv_id": pk.split('_')[0],
+            "cctv_id": cctv_id,
+            "event_id": event_id,
             "search_id": search_id,
             "priority": msg_data.get("priority"),
-            # TODO: clip_start_time 등 추가 메타데이터가 필요하면 ingest_api에서 stream에 추가해야 함
+            "edge_score": msg_data.get("edge_score"),
+            "clip_start_time": msg_data.get("clip_start_time"),
+            "clip_end_time": msg_data.get("clip_end_time"),
+            "duration_sec": msg_data.get("duration_sec"),
         }
         
         send_result = await loop.run_in_executor(
