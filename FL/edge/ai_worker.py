@@ -251,7 +251,7 @@ if __name__ == "__main__":
                     raw_text=data['raw_text'],
                     camera_id=data['cctv_id'],
                     search_id=data['search_id'],
-                    complete = True if data else False
+                    complete = False if data else True
                 )
 
             else:
