@@ -241,13 +241,18 @@ if __name__ == "__main__":
             
             if search_target:
                 data = search_target.pop()
+                
                 infer_video_offline_from_jsonl(
                     uri=data['source_path'],
                     dets_jsonl=data['meta_json_path'],
                     seconds=12.0,
                     fps=10.0,
                     out_dir="outputs/events",
-                    raw_text=data['raw_text'])
+                    raw_text=data['raw_text'],
+                    camera_id=data['cctv_id'],
+                    search_id=data['search_id'],
+                    complete = True if data else False
+                )
 
             else:
                 end_search(add_working=False)
