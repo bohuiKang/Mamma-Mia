@@ -11,7 +11,7 @@ gi.require_version("GLib", "2.0")
 from gi.repository import Gst, GLib
 
 from fw_config import Config
-from fw_db.schema import init_db
+from fw_db.schema import init_db, open_db
 from fw_db.repo import SegmentRepo
 from gst.pipelines import build_record_pipeline, resolve_mode
 from maintenance.cleanup import enforce_retention, enforce_disk_safety
@@ -30,8 +30,8 @@ class Recorder:
         os.makedirs(self.session_dir, exist_ok=True)
 
         # DB 생성 
-        self.db_path = os.path.join(cfg.root_dir, "metadata.sqlite3")
-        conn = init_db(self.db_path)
+        self.db_path = os.path.join(cfg.root_dir, "metadata.sqlite3") # 수정!!
+        conn = open_db(self.db_path)
         # REPO 준비
         self.repo = SegmentRepo(conn)
         
