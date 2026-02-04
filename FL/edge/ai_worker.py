@@ -11,7 +11,7 @@ import time
 from datetime import datetime
 from typing import Optional, Dict, Any
 
-from hw_ai.federated import infer_video_offline_from_jsonl, infer_video_realtime, OfflineVideoInferConfig, RealtimeVideoInferConfig, InferContext
+from hw_ai.federated import infer_video_offline_from_jsonl, infer_video_realtime, RealtimeVideoInferConfig, InferContext
 from hw_ai.detect.yolo_runner import YoloConfig
 from edge_fl_util import train_and_send
 
@@ -232,7 +232,7 @@ if __name__ == "__main__":
                     # 전체 데이터 확인하면서 YOLO 돌리지 않은 데이터 확인, 있으면 미리 YOLO 사용
                     if search_target:
                         search_target = preprocess_data(search_target, context)
-                                
+                        search_target.append("START")
                         print("[SEARCH] YOLO 전처리 단계 종료.")
 
                     end_search(add_working=True)
@@ -241,18 +241,34 @@ if __name__ == "__main__":
             
             if search_target:
                 data = search_target.pop()
-                
-                infer_video_offline_from_jsonl(
-                    uri=data['source_path'],
-                    dets_jsonl=data['meta_json_path'],
-                    seconds=12.0,
-                    fps=10.0,
-                    out_dir="outputs/events",
-                    raw_text=data['raw_text'],
-                    camera_id=data['cctv_id'],
-                    search_id=data['search_id'],
-                    complete = False if data else True
-                )
+                if data == "START" and search_target:
+                    data = search_target.pop()
+                    infer_video_offline_from_jsonl(
+                        uri=data['source_path'],
+                        dets_jsonl=data['meta_json_path'],
+                        seconds=12.0,
+                        fps=10.0,
+                        out_dir="outputs/events",
+                        raw_text=current_task['payload']['raw_text'],
+                        camera_id=current_task['payload']['cctv_id'],
+                        search_id=current_task['payload']['search_id'],
+                        complete = False if data else True,
+                        priority=1
+                    )
+
+                else:
+                    infer_video_offline_from_jsonl(
+                        uri=data['source_path'],
+                        dets_jsonl=data['meta_json_path'],
+                        seconds=12.0,
+                        fps=10.0,
+                        out_dir="outputs/events",
+                        raw_text=current_task['payload']['raw_text'],
+                        camera_id=current_task['payload']['cctv_id'],
+                        search_id=current_task['payload']['search_id'],
+                        complete = False if data else True,
+                        priority=2
+                    )
 
             else:
                 end_search(add_working=False)
