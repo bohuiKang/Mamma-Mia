@@ -71,8 +71,9 @@ def enqueue_from_done_event(
     if not copy_file_if_exists(src / "meta.json", dst / "meta.json"):
         raise FileNotFoundError("meta.json missing")
 
-    # optional
-    copy_file_if_exists(src / "thumb.jpg", dst / "thumb.jpg")
+    # required artifacts (central ingest requires thumbnail)
+    if not copy_file_if_exists(src / "thumb.jpg", dst / "thumb.jpg"):
+        raise FileNotFoundError("thumb.jpg missing")
 
     rec = make_upload_queue_record(
         status="pending",
