@@ -24,7 +24,7 @@ def _run(cmd: list[str]) -> None:
 def main() -> None:
     ap = argparse.ArgumentParser(description="Local E2E: make package -> ingest redis -> restore")
     ap.add_argument("--uri", default="assets/sample.mp4")
-    ap.add_argument("--camera-id", default="cam-smoke")
+    ap.add_argument("--cctv-id", default="cam-smoke")
     ap.add_argument("--trim-sec", type=float, default=0.0)
 
     ap.add_argument("--redis-host", default="127.0.0.1")
@@ -44,7 +44,7 @@ def main() -> None:
         sys.executable, "tools/local_e2e/make_event_package.py",
         "--uri", args.uri,
         "--out-root", args.out_events,
-        "--camera-id", args.camera_id,
+        "--cctv-id", args.cctv_id,
         "--trim-sec", str(args.trim_sec),
     ])
 
