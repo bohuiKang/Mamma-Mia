@@ -1,56 +1,64 @@
 import json
 import requests
 from ..config import settings  # 설정 불러오기
-from .redis_policy import record_backend_attempt
 
-def send_to_backend(*, metadata: dict, event_uid: str, siglip_score: float, img_binary: bytes, clip_binary: bytes | None, ingest_ts_ms: int | None) -> bool:
+
+def send_to_backend(
+    *, 
+    metadata: dict, 
+    event_uid: str, 
+    siglip_score: float, 
+    img_binary: bytes, 
+    clip_binary: bytes | None,
+    feature_vector: bytes | None,
+    ingest_ts_ms: int | None
+) -> bool:
     """
-    운영용 전송 함수 (4단계 ACK 정책 포함)
+    [NEW] 분석 결과를 백엔드 서버로 전송하는 함수.
+    ReID 특징 벡터를 multipart/form-data에 추가하여 전송합니다.
 
     반환:
-      - True  : ACK 해도 됨
-      - False : ACK 금지(pending 유지) -> 재시도
+      - True: 전송 성공 (ACK)
+      - False: 전송 실패 (재시도)
     """
     # 메타데이터 구성
     payload = {
         "event_uid": event_uid,
         "cctv_id": metadata.get("cctv_id"),
         "search_id": metadata.get("search_id"),
-        "clip_start_time": metadata.get("clip_start_time"),
-        "clip_end_time": metadata.get("clip_end_time"),
-        "duration_sec": metadata.get("duration_sec"),
         "priority": metadata.get("priority"),
-        "siglip_score": siglip_score,  # ✅ score -> siglip_score
+        "siglip_score": siglip_score,
     }
+    # Optional metadata
     if ingest_ts_ms is not None:
         payload["ingest_ts_ms"] = ingest_ts_ms
+    for key in ["clip_start_time", "clip_end_time", "duration_sec"]:
+        if key in metadata:
+            payload[key] = metadata[key]
 
-    # 파일 전송
+    # 파일 및 벡터 데이터 구성
     files = {"web_image_path": ("image.jpg", img_binary, "image/jpeg")}
     if clip_binary:
         files["web_clip_path"] = ("clip.mp4", clip_binary, "video/mp4")
-
-    event_key = f"event:{event_uid}"
-    retry_via_pending = bool(getattr(settings, "BACKEND_RETRY_VIA_PENDING", True))
+    if feature_vector:
+        files["feature_vector"] = ("feature_vector.bin", feature_vector, "application/octet-stream")
 
     try:
         resp = requests.post(
-            getattr(settings, "BACKEND_URL"),
+            getattr(settings, "BACKEND_URL", "http://localhost:8000/api/v1/events"), # 예시 URL
             data={"payload": json.dumps(payload)},
             files=files,
-            timeout=float(getattr(settings, "BACKEND_TIMEOUT_SEC", 5)),
+            timeout=float(getattr(settings, "BACKEND_TIMEOUT_SEC", 10)),
         )
+        
         if 200 <= resp.status_code < 300:
-            print(f"   ✅ Backend response: {resp.status_code}")
-            record_backend_attempt(event_key, ok=True)
+            print(f"   ✅ Backend send success: {resp.status_code}")
             return True
+        else:
+            print(f"   ⚠️ Backend send non-2xx: HTTP {resp.status_code}, {resp.text}")
+            return False
 
-        msg = f"HTTP {resp.status_code}"
-        print(f"   ⚠️ Backend non-2xx: {msg}")
-        record_backend_attempt(event_key, ok=False, err=msg)
-        return (not retry_via_pending)
-
-    except Exception as e:
+    except requests.RequestException as e:
         print(f"   ⚠️ Backend send failed: {e}")
-        record_backend_attempt(event_key, ok=False, err=str(e))
-        return (not retry_via_pending)
+        return False
+
