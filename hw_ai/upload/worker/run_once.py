@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -18,34 +19,27 @@ from hw_ai.upload.queue.uploader_http import HttpUploader, HttpUploaderConfig
 
 
 MAX_ATTEMPTS_DEFAULT = 3
+BACKOFF_BASE_SEC = 1.0  # ETA 계산용
 
 
 def pick_one_dir(root: Path) -> Optional[Path]:
     if not root.exists():
         return None
+    now = now_ts()
     for p in sorted(root.iterdir()):
-        if p.is_dir():
+        if not p.is_dir():
+            continue
+        rec = read_json(p / UPLOAD_QUEUE_JSON)
+        eta = rec.get("next_attempt_at")
+        if eta is None or eta <= now:
             return p
     return None
 
 
-def mark_attempt(
-    job_dir: Path,
-    *,
-    status: str,
-    attempts: int,
-    error_type: Optional[str],
-    error_message: Optional[str],
-    http_status: Optional[int],
-) -> None:
+def mark_attempt(job_dir: Path, **patch) -> None:
     qpath = job_dir / UPLOAD_QUEUE_JSON
     rec = read_json(qpath)
-    rec["status"] = status
-    rec["attempts"] = attempts
-    rec["last_attempt_at"] = now_ts()
-    rec["last_error_type"] = error_type
-    rec["last_error_message"] = error_message
-    rec["http_status"] = http_status
+    rec.update(patch)
     rec["updated_at"] = now_ts()
     write_json_atomic(qpath, rec)
 
@@ -64,74 +58,62 @@ def run_once(
 
     job = pick_one_dir(paths.pending)
     if job is None:
-        return 0  # nothing to do
+        return 0
 
     job_id = job.name
     uploading_dir = paths.uploading / job_id
     move_dir_atomic_overwrite(job, uploading_dir)
 
-    qpath = uploading_dir / UPLOAD_QUEUE_JSON
-    rec = read_json(qpath)
+    rec = read_json(uploading_dir / UPLOAD_QUEUE_JSON)
     attempts = int(rec.get("attempts", 0))
 
-    # uploader 선택: mock(기본) / http
     if mode == "http":
-        if not endpoint:
-            raise ValueError("--endpoint is required when --mode=http")
         uploader = HttpUploader(HttpUploaderConfig(endpoint=endpoint, token=token))
-        result = uploader.upload_event_dir(uploading_dir, attempts_so_far=attempts)
     else:
         uploader = MockUploader(mode=mode, fail_times=fail_times)
-        result = uploader.upload_event_dir(uploading_dir, attempts_so_far=attempts)
 
-    # success
+    result = uploader.upload_event_dir(uploading_dir, attempts_so_far=attempts)
+
     if result.ok:
-        done_dst = paths.done / job_id
-        if done_dst.exists():
-            # already completed earlier; keep existing done, just cleanup current uploading dir
-            remove_dir_tree(uploading_dir)
-            return 1
-
         mark_attempt(
             uploading_dir,
             status="done",
             attempts=attempts,
-            error_type=None,
-            error_message=None,
+            last_error_type=None,
+            last_error_message=None,
             http_status=result.http_status,
+            next_attempt_at=None,
         )
-        move_dir_atomic_overwrite(uploading_dir, done_dst)
+        move_dir_atomic_overwrite(uploading_dir, paths.done / job_id)
         return 1
 
-    # failure
     attempts += 1
-    error_type = result.error_type
-    http_status = result.http_status
-    error_message = result.error_message
+    retryable = (result.error_type in ("network", "http_5xx")) and (attempts < max_attempts)
 
-    retryable = (error_type in ("network", "http_5xx")) and (attempts < max_attempts)
-    non_retry = (error_type == "http_4xx")
-
-    if non_retry or not retryable:
+    if not retryable:
         mark_attempt(
             uploading_dir,
             status="failed",
             attempts=attempts,
-            error_type=error_type,
-            error_message=error_message,
-            http_status=http_status,
+            last_error_type=result.error_type,
+            last_error_message=result.error_message,
+            http_status=result.http_status,
+            next_attempt_at=None,
         )
         move_dir_atomic_overwrite(uploading_dir, paths.failed / job_id)
         return 1
 
-    # retry later: back to pending
+    backoff = BACKOFF_BASE_SEC * (2 ** (attempts - 1))
+    next_eta = now_ts() + int(backoff)
+
     mark_attempt(
         uploading_dir,
         status="pending",
         attempts=attempts,
-        error_type=error_type,
-        error_message=error_message,
-        http_status=http_status,
+        last_error_type=result.error_type,
+        last_error_message=result.error_message,
+        http_status=result.http_status,
+        next_attempt_at=next_eta,
     )
     move_dir_atomic_overwrite(uploading_dir, paths.pending / job_id)
     return 1
@@ -140,24 +122,23 @@ def run_once(
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out_root", type=str, default="outputs/upload_queue")
-    ap.add_argument("--mode", type=str, default="success", choices=["success", "flaky", "http4xx", "http5xx", "http"])
+    ap.add_argument("--mode", type=str, default="success")
     ap.add_argument("--fail_times", type=int, default=0)
     ap.add_argument("--max_attempts", type=int, default=MAX_ATTEMPTS_DEFAULT)
-    ap.add_argument("--endpoint", type=str, default="", help="Central upload endpoint (mode=http)")
-    ap.add_argument("--token", type=str, default="", help="Bearer token (mode=http)")
-
-    ap.add_argument("--enqueue_from_done", type=str, default=None, help="outputs/queue/done")
-    ap.add_argument("--event_id", type=str, default=None, help="event id folder name under done/")
+    ap.add_argument("--endpoint", type=str, default="")
+    ap.add_argument("--token", type=str, default="")
+    ap.add_argument("--enqueue_from_done", type=str, default=None)
+    ap.add_argument("--event_id", type=str, default=None)
 
     args = ap.parse_args()
-
     upload_root = Path(args.out_root)
 
     if args.enqueue_from_done and args.event_id:
-        done_root = Path(args.enqueue_from_done)
-        done_event_dir = done_root / args.event_id
-        dst = enqueue_from_done_event(event_id=args.event_id, done_event_dir=done_event_dir, upload_root=upload_root)
-        print(f"[enqueue] {args.event_id} -> {dst}")
+        enqueue_from_done_event(
+            event_id=args.event_id,
+            done_event_dir=Path(args.enqueue_from_done) / args.event_id,
+            upload_root=upload_root,
+        )
 
     did = run_once(
         upload_root=upload_root,
@@ -167,10 +148,7 @@ def main():
         endpoint=args.endpoint,
         token=args.token,
     )
-    if did == 0:
-        print("[run_once] no pending job")
-    else:
-        print("[run_once] processed 1 job")
+    print("[run_once]", "processed 1 job" if did else "no pending job")
 
 
 if __name__ == "__main__":
