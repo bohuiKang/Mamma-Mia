@@ -7,13 +7,13 @@ from typing import Dict, Any, List
 
 import aiofiles
 import redis.asyncio as redis
-from fastapi import FastAPI, APIRouter, UploadFile, File, Form, HTTPException, Depends
+from fastapi import FastAPI, APIRouter, UploadFile, File, Form, HTTPException, Depends, Header
 
 # 상대 경로 임포트를 위해 경로 추가
 import sys
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 
-from MA.query_generator import generate_siglip_query
+# from MA.query_generator import generate_siglip_query # 워커로 이동
 
 # --- Configuration ---
 STORAGE_BASE_PATH = Path(os.getenv("MAMIA_STORAGE_PATH", Path(__file__).resolve().parents[1] / "storage"))
@@ -33,9 +33,10 @@ async def get_redis():
 
 @router.post("/ingest", status_code=202)
 async def ingest_event(
-    image: UploadFile = File(..., description="원본 이미지 파일"),
-    video: UploadFile = File(..., description="클립 비디오 파일"),
+    thumbnail_image: UploadFile = File(..., description="원본 썸네일 이미지 파일"),
+    clip_video: UploadFile = File(..., description="클립 비디오 파일"),
     meta_json: str = Form(..., description="JSON 형식의 메타데이터"),
+    auth_key: str = Header(None, description="SHA-256 Auth Key"),
     r: redis.Redis = Depends(get_redis),
 ):
     """
@@ -50,15 +51,8 @@ async def ingest_event(
     except json.JSONDecodeError:
         raise HTTPException(status_code=400, detail="Invalid JSON format for metadata.")
 
-    # --- 1. 텍스트 쿼리 처리 (중복 방지) ---
+    # --- 1. 파일 저장 경로 및 이름 설정 ---
     search_id = meta["search_id"]
-    search_key = f"search:{search_id}"
-    
-    if not await r.exists(search_key):
-        english_query = generate_siglip_query(meta["raw_text"])
-        await r.hset(search_key, "english_query", english_query)
-
-    # --- 2. 파일 저장 경로 및 이름 설정 ---
     cctv_id = meta["cctv_id"]
     event_id = meta["event_id"]
     priority = meta["priority"]
@@ -72,12 +66,12 @@ async def ingest_event(
     loop = asyncio.get_running_loop()
     await loop.run_in_executor(None, lambda: save_dir.mkdir(parents=True, exist_ok=True))
     
-    img_extension = Path(image.filename).suffix
-    vid_extension = Path(video.filename).suffix
+    img_extension = Path(thumbnail_image.filename).suffix
+    vid_extension = Path(clip_video.filename).suffix
     img_save_path = save_dir / f"{pk}{img_extension}"
     vid_save_path = save_dir / f"{pk}{vid_extension}"
 
-    # --- 3. 비동기 파일 저장 ---
+    # --- 2. 비동기 파일 저장 ---
     try:
         async def save_file(file: UploadFile, path: Path):
             async with aiofiles.open(path, "wb") as f:
@@ -86,27 +80,40 @@ async def ingest_event(
 
         # 두 파일 저장을 동시에 실행
         await asyncio.gather(
-            save_file(image, img_save_path),
-            save_file(video, vid_save_path)
+            save_file(thumbnail_image, img_save_path),
+            save_file(clip_video, vid_save_path)
         )
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"File saving failed: {e}")
     finally:
-        await image.close()
-        await video.close()
+        await thumbnail_image.close()
+        await clip_video.close()
 
-    # --- 4. Redis Stream 작업 추가 (XADD) ---
+    # --- 3. Redis Stream 작업 추가 (XADD) ---
     stream_key = "stream:event:realtime" if priority == 1 else "stream:event:past"
     stream_message = {
         "pk": pk,
         "search_id": search_id,
+        "auth_key": auth_key,
+        "raw_text": meta["raw_text"], # 워커에서 쿼리 생성을 위해 raw_text 전달
         "img_path": str(img_save_path),
         "vid_path": str(vid_save_path),
         "bbox": json.dumps(meta["bbox"]), # bbox는 리스트일 수 있으므로 JSON 문자열로 직렬화
         "priority": str(priority),
     }
     
-    await r.xadd(stream_key, stream_message)
+    try:
+        await r.xadd(stream_key, stream_message)
+    except Exception as e:
+        # Redis 작업 실패 시 저장했던 파일 롤백 (삭제)
+        print(f"   ❌ Failed to add event to Redis Stream. Rolling back file save for {pk}. Error: {e}")
+        try:
+            os.remove(img_save_path)
+            os.remove(vid_save_path)
+        except OSError as E:
+            print(f"   ⚠️ Rollback failed for {pk}. Error: {E}")
+        # 클라이언트에게 최종 실패를 알림
+        raise HTTPException(status_code=500, detail="Failed to queue event after saving files.")
 
     return {"status": "accepted", "pk": pk}
 
