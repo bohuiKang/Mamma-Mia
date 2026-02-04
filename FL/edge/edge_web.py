@@ -66,7 +66,7 @@ def start_search():
     required_fields = ['raw_text', 'cctv_id', 'search_id', 'search_start_time', 'search_end_time']
     missing_fields = [field for field in required_fields if field not in data]
     if missing_fields:
-        return False, f"Missing required fields: {', '.join(missing_fields)}"
+        return f"Missing required fields: {', '.join(missing_fields)}", 400
     
     task = add_task('SEARCH', payload=data)
     return jsonify({"message": "Search task queued", "id": task.id}), 201
