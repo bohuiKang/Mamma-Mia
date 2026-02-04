@@ -63,6 +63,11 @@ def stop_train():
 def start_search():
     # 추후 시간이 충분할 경우 DB에 필요한 데이터만 적재하는 식으로 변환할 예정
     data = request.json # 훈련 하이퍼파라미터 등 수신
+    required_fields = ['raw_text', 'cctv_id', 'search_id', 'search_start_time', 'search_end_time']
+    missing_fields = [field for field in required_fields if field not in data]
+    if missing_fields:
+        return f"Missing required fields: {', '.join(missing_fields)}", 400
+    
     task = add_task('SEARCH', payload=data)
     return jsonify({"message": "Search task queued", "id": task.id}), 201
 
