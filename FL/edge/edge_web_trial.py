@@ -2,7 +2,7 @@ import requests
 
 def update_model():
     # 1. http로 변경하고, 포트와 엔드포인트 명칭 확인
-    url = 'http://localhost:5000/update_model' 
+    url = 'http://edge2.mammamias.work/update_model'
 
     # 2. with 문을 사용하여 파일을 안전하게 열고 닫기 (메모리 관리)
     try:
@@ -22,7 +22,7 @@ def update_model():
 
 def start_train():
     # 1. http로 변경하고, 포트와 엔드포인트 명칭 확인
-    url = 'http://localhost:5000/train' 
+    url = 'http://edge2.mammamias.work/train' 
 
     # 2. with 문을 사용하여 파일을 안전하게 열고 닫기 (메모리 관리)
     try:
@@ -38,7 +38,7 @@ def start_train():
 
 def start_search():
     # 1. http로 변경하고, 포트와 엔드포인트 명칭 확인
-    url = 'http://localhost:5000/search' 
+    url = 'http://edge2.mammamias.work/search' 
 
     # 2. with 문을 사용하여 파일을 안전하게 열고 닫기 (메모리 관리)
     data = {
