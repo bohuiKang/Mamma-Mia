@@ -10,13 +10,13 @@ gi.require_version("Gst", "1.0")
 gi.require_version("GLib", "2.0")
 from gi.repository import Gst, GLib
 
-from config import Config
-from db.schema import init_db
-from db.repo import SegmentRepo
+from fw_config import Config
+from fw_db.schema import init_db
+from fw_db.repo import SegmentRepo
 from gst.pipelines import build_record_pipeline, resolve_mode
 from maintenance.cleanup import enforce_retention, enforce_disk_safety
-from utils.time import now_kst, now_utc, iso_kst, epoch_ms
-from utils.log import get_logger
+from fw_utils.fw_time import now_kst, now_utc, iso_kst, epoch_ms
+from fw_utils.fw_log import get_logger
 
 class Recorder:
     def __init__(self, cfg: Config):

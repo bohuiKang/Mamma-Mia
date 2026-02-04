@@ -2,7 +2,7 @@ from __future__ import annotations
 import subprocess
 # 외부 커맨드 실행을 위해 subprocess import 
 from typing import Literal
-from ..config import Config
+from fw_config import Config
 
 Mode = Literal["auto", "h264", "mjpeg", "raw"]
 # 4개중 하나만 허용 
