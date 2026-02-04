@@ -15,13 +15,13 @@
 ※ 이유: 링버퍼로 인해 clip 구간이 event 구간보다 넓어질 수 있으므로, 인덱싱과 재생 범위를 분리한다.
 
 ### 식별자 필수화
-- camera_id: **필수**
+- cctv_id: **필수**
 - device_id: optional (권장)
 ※ 이유: 중앙은 meta.json만으로 카메라 단위 인덱싱/필터링이 가능해야 한다.
 
 ### source 정보는 식별자 중심
 - source.uri: optional (로컬/디버그 용도)
-- 중앙 기준 키: camera_id + segment_id
+- 중앙 기준 키: cctv_id + segment_id
 ※ 이유: RTSP URL/로컬 경로는 보안·환경 의존성이 크다.
 
 ### event_id 생성 방식
@@ -46,7 +46,7 @@ event_<event_id>/
 ### 식별 정보
 - schema_version: "event_package_v1"
 - event_id
-- camera_id
+- cctv_id
 - device_id (optional)
 - track_id
 
@@ -58,7 +58,7 @@ event_<event_id>/
 - created_ts_ms
 
 ### source
-- source.camera_id
+- source.cctv_id
 - source.uri (optional)
 - source.segment (optional)
   - segment_id

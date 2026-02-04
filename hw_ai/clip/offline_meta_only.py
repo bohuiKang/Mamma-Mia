@@ -94,7 +94,7 @@ class OfflineMetaOnlyConfig:
     out_dir: str = "outputs/events"
 
     # meta
-    camera_id: str = "cam-sample"
+    cctv_id: str = "cam-sample"
     search_id: str = "search-sample"
     priority: int = 1  # 1=realtime, 2=history
 
@@ -245,7 +245,7 @@ def run_offline_meta_only_from_jsonl(
                         meta = ClipMeta(
                             event_id=e.event_id,
                             track_id=e.track_id,
-                            cctv_id=str(cfg.camera_id),
+                            cctv_id=str(cfg.cctv_id),
                             search_id=str(cfg.search_id),
                             priority=int(cfg.priority),
 
@@ -306,7 +306,7 @@ def run_offline_meta_only_from_jsonl(
             "seconds": float(cfg.seconds),
             "fps": float(cfg.fps),
             "out_dir": str(cfg.out_dir),
-            "cctv_id": str(cfg.camera_id),
+            "cctv_id": str(cfg.cctv_id),
             "search_id": str(cfg.search_id),
             "priority": int(cfg.priority),
             "pre_ms": int(cfg.pre_ms),

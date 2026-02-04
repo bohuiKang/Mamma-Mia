@@ -22,6 +22,7 @@ def make_upload_queue_record(
     last_error_type: Optional[str] = None,
     last_error_message: Optional[str] = None,
     http_status: Optional[int] = None,
+    next_attempt_at: Optional[int] = None,
 ) -> Dict[str, Any]:
     ts = now_ts()
     return {
@@ -30,6 +31,7 @@ def make_upload_queue_record(
         "created_at": ts,
         "updated_at": ts,
         "last_attempt_at": None,
+        "next_attempt_at": next_attempt_at,
         "last_error_type": last_error_type,
         "last_error_message": last_error_message,
         "http_status": http_status,
@@ -37,18 +39,11 @@ def make_upload_queue_record(
     }
 
 
-def update_record(rec: Dict[str, Any], **patch: Any) -> Dict[str, Any]:
-    rec = dict(rec)
-    rec.update(patch)
-    rec["updated_at"] = now_ts()
-    return rec
-
-
 def enqueue_from_done_event(
     *,
     event_id: str,
-    done_event_dir: Path,   # outputs/queue/done/<event_id>
-    upload_root: Path,      # outputs/upload_queue
+    done_event_dir: Path,
+    upload_root: Path,
 ) -> Path:
     paths = UploadQueuePaths(upload_root)
     paths.ensure()
@@ -57,7 +52,6 @@ def enqueue_from_done_event(
     if not src.exists():
         raise FileNotFoundError(f"done event dir not found: {src}")
 
-    # reject duplicate job_id across all states
     for base in (paths.pending, paths.uploading, paths.done, paths.failed):
         if (base / event_id).exists():
             raise FileExistsError(f"upload job already exists: {base / event_id}")
@@ -65,20 +59,18 @@ def enqueue_from_done_event(
     dst = paths.pending / event_id
     safe_mkdir_empty(dst)
 
-    # required artifacts
     if not copy_file_if_exists(src / "clip.mp4", dst / "clip.mp4"):
         raise FileNotFoundError("clip.mp4 missing")
     if not copy_file_if_exists(src / "meta.json", dst / "meta.json"):
         raise FileNotFoundError("meta.json missing")
-
-    # optional
-    copy_file_if_exists(src / "thumb.jpg", dst / "thumb.jpg")
+    if not copy_file_if_exists(src / "thumb.jpg", dst / "thumb.jpg"):
+        raise FileNotFoundError("thumb.jpg missing")
 
     rec = make_upload_queue_record(
         status="pending",
         attempts=0,
         src_event_dir=str(src),
+        next_attempt_at=None,
     )
     write_json_atomic(dst / UPLOAD_QUEUE_JSON, rec)
-
     return dst

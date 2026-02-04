@@ -30,7 +30,7 @@ def _run_case(raw_text: str) -> None:
         seconds=10.0,
         fps=5.0,
         out_dir="outputs/events",
-        camera_id="cam-sample",
+        cctv_id="cam-sample",
         search_id="search-sample",
         priority=1,
         pre_ms=5000,
