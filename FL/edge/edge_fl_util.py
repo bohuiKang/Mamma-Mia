@@ -127,7 +127,7 @@ def train_and_send(model, dataset):
     }
 
     # 4. 메인 서버에 request 시도
-    SERVER_URL = "http://localhost:8000/collect-grads"
+    SERVER_URL = "http://fl.mammamias.work/collect-grads"
     try:
         # json 인자에 data를 넣으면 requests 라이브러리가 자동으로 
         # Content-Type: application/json 설정과 직렬화를 수행합니다.
