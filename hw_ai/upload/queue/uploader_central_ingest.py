@@ -87,11 +87,11 @@ class CentralIngestUploader:
             # - thumbnail: File(jpg/png)
             # - clip: File(mp4)
             data = {
-                "metadata": meta_fp.read_text(encoding="utf-8"),
+                "meta_json": meta_fp.read_text(encoding="utf-8"),
             }
             files = {
-                "thumbnail": ("thumb.jpg", thumb_fp.read_bytes(), _guess_thumb_mime(thumb_fp)),
-                "clip": ("clip.mp4", clip_fp.read_bytes(), "video/mp4"),
+                "thumbnail_image": ("thumb.jpg", thumb_fp.read_bytes(), _guess_thumb_mime(thumb_fp)),
+                "clip_video": ("clip.mp4", clip_fp.read_bytes(), "video/mp4"),
             }
 
             return self._post_with_retry(headers=headers, data=data, files=files)
