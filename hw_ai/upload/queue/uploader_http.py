@@ -78,7 +78,7 @@ class HttpUploader:
             idem_key = _build_event_uid(meta)
 
             headers = {
-                "Authorization": f"Bearer {self.cfg.token}",
+                "Authorization": f"{self.cfg.token}",
                 "Idempotency-Key": idem_key,
             }
 
