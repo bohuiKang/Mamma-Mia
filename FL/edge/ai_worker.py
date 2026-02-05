@@ -253,7 +253,8 @@ if __name__ == "__main__":
                         cctv_id=current_task['payload']['cctv_id'],
                         search_id=current_task['payload']['search_id'],
                         complete = False if data else True,
-                        priority=1
+                        priority=1,
+                        headers=current_task.get('headers')
                     )
 
                 else:
@@ -267,7 +268,8 @@ if __name__ == "__main__":
                         cctv_id=current_task['payload']['cctv_id'],
                         search_id=current_task['payload']['search_id'],
                         complete = False if data else True,
-                        priority=2
+                        priority=2,
+                        headers=current_task.get('headers')
                     )
 
             else:
