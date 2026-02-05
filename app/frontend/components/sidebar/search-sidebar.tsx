@@ -316,7 +316,7 @@ export function SearchSidebar({ isCollapsed = false, onToggleCollapse }: SearchS
                           const cam = useSearchStore.getState().cameras.find(c => c.id === id);
                           return (
                             <div key={id} className="px-3 py-1 bg-orange-500/10 border border-orange-500/20 rounded-full flex items-center gap-2 group">
-                              <span className="text-[10px] font-bold text-orange-400">{cam?.name || id}</span>
+                              <span className="text-[10px] font-bold text-orange-400">{cam?.label || id}</span>
                               <button
                                 onClick={() => {
                                   const store = useSearchStore.getState();

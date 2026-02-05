@@ -60,7 +60,7 @@ class CCTV(SQLModel, table=True):
     x_pos: Optional[float] = Field(default=0.0) # 지도 위의 X 좌표 (%)
     y_pos: Optional[float] = Field(default=0.0) # 지도 위의 Y 좌표 (%)
     is_active: bool = Field(default=True) # 운영 여부
-    edge_url: Optional[str] = Field(default=None) # Edge 장치 제어용 엔드포인트 URL
+    cctv_url: Optional[str] = Field(default=None) # Edge 장치 제어용 엔드포인트 URL
     created_at: datetime = Field(default_factory=get_current_time) # 등록 일시
 
 # --- 감사 로그 관련 모델 ---
