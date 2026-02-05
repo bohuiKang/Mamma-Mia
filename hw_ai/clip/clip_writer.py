@@ -18,31 +18,37 @@ def normalize_meta_for_central(meta: dict) -> dict:
       - bbox: [x1, y1, x2, y2]
       - edge_score
       - complete
-    meta.json is final output; uploader must pass-through.
+
+    Note: returns a normalized copy (does not mutate the input).
     """
-    if "bbox" not in meta:
-        if all(k in meta for k in ("x1", "y1", "x2", "y2")):
-            meta["bbox"] = [
-                float(meta.get("x1", 0.0)),
-                float(meta.get("y1", 0.0)),
-                float(meta.get("x2", 0.0)),
-                float(meta.get("y2", 0.0)),
+    out = dict(meta)  # shallow copy to avoid surprising callers
+
+    # bbox: build from legacy xyxy if needed
+    if "bbox" not in out:
+        if all(k in out for k in ("x1", "y1", "x2", "y2")):
+            out["bbox"] = [
+                float(out.get("x1") or 0.0),
+                float(out.get("y1") or 0.0),
+                float(out.get("x2") or 0.0),
+                float(out.get("y2") or 0.0),
             ]
         else:
-            meta["bbox"] = [0.0, 0.0, 0.0, 0.0]
+            out["bbox"] = [0.0, 0.0, 0.0, 0.0]
 
-    if "edge_score" not in meta:
-        meta["edge_score"] = float(meta.get("score", 0.0) or 0.0)
+    # score -> edge_score
+    if "edge_score" not in out:
+        out["edge_score"] = float(out.get("score") or 0.0)
 
-    if "complete" not in meta:
-        meta["complete"] = True
+    # complete:
+    # clip_writer writes meta at close(); reaching this point implies successful close()+meta write path.
+    if "complete" not in out:
+        out["complete"] = True
 
+    # remove legacy keys to avoid schema split
     for k in ("x1", "y1", "x2", "y2", "score"):
-        if k in meta:
-            meta.pop(k, None)
+        out.pop(k, None)
 
-    return meta
-
+    return out
 
 def _to_msec(it: FrameItem, fallback_fps: float) -> int:
     """
