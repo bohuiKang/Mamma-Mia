@@ -102,7 +102,6 @@ def infer_video_realtime(
         smallest_conf = None # frame: bgr_img, dets: dets
         with out_path.open("w", encoding="utf-8") as f:
             for pkt in src.packets():
-                print("reached here")
                 frame = getattr(pkt, "frame_bgr", None)
                 if frame is None:
                     continue
@@ -117,14 +116,17 @@ def infer_video_realtime(
 
                         # [CASE 0] 애매한 데이터가 분포되어 있음
                         if any(0.3 < s < 0.8 for s in scores):
+                            print(scores, "애매모호")
                             pass
 
                         # [CASE 1] 클린 데이터 (특정 탐지 결과가 0.8 이상인 확실한 사진)
                         elif any(s > 0.8 for s in scores) and (largest_conf is None or max_score > largest_conf['max_score']):
+                            print(scores, "사람이야")
                             largest_conf = {"frame": frame.copy(), "dets": dets, "max_score": max_score}
 
                         # [CASE 2] 확실한 배경 (가장 높은 점수조차 0.3 미만인 경우)
-                        elif smallest_conf is None or max_score < smallest_conf['max_score']:
+                        elif (smallest_conf is None or max_score < smallest_conf['max_score']) and max_score < 0.3:
+                            print(scores, "사람 아니야")
                             smallest_conf = {"frame": frame.copy(), "dets": dets, "max_score": max_score}
 
                 rec = {

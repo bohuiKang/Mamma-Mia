@@ -87,13 +87,15 @@ The project also includes a command-line interface for recording video from a ca
 To start recording from a connected camera device, use the `record` command.
 
 ```bash
-python edge/main_record/record_cam.py record --device /dev/video0 --cctv_id cctv01
+cd edge
+python main_record/record_cam.py record --device /dev/video0 --cctv_id cctv01
 ```
 
 - You can customize the recording parameters such as resolution, FPS, and storage options. Use `--help` to see all available arguments.
 
 ```bash
-python edge/main_record/record_cam.py record --help
+cd edge
+python main_record/record_cam.py record --help
 ```
 
 ### Extracting Clips
@@ -101,12 +103,14 @@ python edge/main_record/record_cam.py record --help
 To extract a video clip from the recorded footage, use the `extract` command with a specified start and end time.
 
 ```bash
-python edge/main_record/record_cam.py extract --cctv_id cctv01 --start "2023-10-27T10:00:00" --end "2023-10-27T10:05:00" --out my_clip.mp4
+cd edge
+python main_record/record_cam.py extract --cctv_id cctv01 --start "2023-10-27T10:00:00" --end "2023-10-27T10:05:00" --out my_clip.mp4
 ```
 
 - The start and end times should be in a format that `dateutil.parser` can understand (ISO 8601 format is recommended).
 - Use `--help` for more details on the arguments.
 
 ```bash
-python edge/main_record/record_cam.py extract --help
+cd edge
+python main_record/record_cam.py extract --help
 ```
