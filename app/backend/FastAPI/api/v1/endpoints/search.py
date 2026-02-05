@@ -564,8 +564,18 @@ async def get_similar_candidates(db_id: int, db: Session = Depends(get_session),
                 return similar_items
 
             except Exception as e:
-                print(f"[Similarity Search] Vector Search Error: {str(e)}")
-                # 에러 발생 시 로그만 남기고 3번(개발 환경 로직)으로 폴백하도록 함
+                import logging
+                logger = logging.getLogger("uvicorn.error")
+                logger.error(f"[Similarity Search] Vector Search System Error: {str(e)}", exc_info=True)
+                
+                # 운영 환경에서는 치명적 오류 시 Fallback 하지 않고 에러 반환 (추적 용이성)
+                if ENV == "production":
+                    raise HTTPException(
+                        status_code=500, 
+                        detail="벡터 검색 엔진 오류가 발생했습니다. 시스템 관리자에게 문의하세요."
+                    )
+                # 개발 환경에서는 점수 기반으로 폴백 허용
+                print(f"[Similarity Search] Fallback to score search in development mode.")
                 pass
 
         # 3. 개발 환경 또는 벡터 데이터가 없는 경우: 기본 AI 점수(siglip_score) 순으로 반환

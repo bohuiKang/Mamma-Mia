@@ -57,7 +57,7 @@ class CCTVRead(BaseModel):
             return {
                 "id": _id if _id is not None else 0,
                 "cctv_id": _cctv_id if _cctv_id is not None else "UNKNOWN",
-                "label": _label if _label is not None else "알 수 없는 카메라",
+                "label": _label, # UI 텍스트는 프론트엔드에서 처리하도록 수정
                 "location_name": _location if _location is not None else "",
                 "is_active": _is_active,
                 "status": "online" if _is_active else "offline",
