@@ -8,11 +8,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+from hw_ai.upload.direct_upload import upload_latest_event_immediate
+
 
 def _find_repo_root(p: Path) -> Path:
-    """
-    Best-effort repo root discovery (avoid fragile relative cwd).
-    """
     cur = p
     while True:
         if (cur / ".git").exists() or (cur / "pyproject.toml").exists():
@@ -28,8 +27,7 @@ class OfflineVideoInferConfig:
     fps: float = 5.0
     out_dir: str = "outputs/events"
 
-    # offline meta-only inputs
-    dets_jsonl: str = "outputs/fed_results/realtime_video_results.jsonl"
+    dets_jsonl: Optional[str] = "outputs/fed_results/realtime_video_results.jsonl"
     cctv_id: str = "cam-sample"
     search_id: str = "search-sample"
     priority: int = 1  # 1=realtime, 2=history
@@ -38,16 +36,12 @@ class OfflineVideoInferConfig:
     min_hits: int = 5
     max_gap_ms: int = 1200
 
-    # NOTE: structure change may relocate this module; update if needed later.
-    entry_module: str = "story5_1_clip.src.cli.event_to_clip_meta_only"
-
-    # NEW: realtime det jsonl 주입 (있으면 YOLO 스킵)
-    dets_jsonl: Optional[str] = None
+    entry_module: str = "hw_ai.clip.cli_offline_meta_only"
 
 
 def infer_video_offline(cfg: OfflineVideoInferConfig, uri: str) -> dict:
     """
-    Run offline meta-only flow using dets_jsonl produced by realtime.
+    offline meta-only 실행 후, 즉시 HTTP 업로드까지 수행 (큐 운영 X)
     """
     t0 = time.time()
     repo_root = _find_repo_root(Path(__file__).resolve())
@@ -56,30 +50,18 @@ def infer_video_offline(cfg: OfflineVideoInferConfig, uri: str) -> dict:
         sys.executable,
         "-m",
         cfg.entry_module,
-        "--uri",
-        str(uri),
-        "--dets_jsonl",
-        str(cfg.dets_jsonl),
-        "--seconds",
-        str(cfg.seconds),
-        "--fps",
-        str(cfg.fps),
-        "--out_dir",
-        str(cfg.out_dir),
-        "--cctv_id",
-        str(cfg.cctv_id),
-        "--search_id",
-        str(cfg.search_id),
-        "--priority",
-        str(cfg.priority),
-        "--pre_ms",
-        str(cfg.pre_ms),
-        "--post_ms",
-        str(cfg.post_ms),
-        "--min_hits",
-        str(cfg.min_hits),
-        "--max_gap_ms",
-        str(cfg.max_gap_ms),
+        "--uri", str(uri),
+        "--dets_jsonl", str(cfg.dets_jsonl),
+        "--seconds", str(cfg.seconds),
+        "--fps", str(cfg.fps),
+        "--out_dir", str(cfg.out_dir),
+        "--cctv_id", str(cfg.cctv_id),
+        "--search_id", str(cfg.search_id),
+        "--priority", str(cfg.priority),
+        "--pre_ms", str(cfg.pre_ms),
+        "--post_ms", str(cfg.post_ms),
+        "--min_hits", str(cfg.min_hits),
+        "--max_gap_ms", str(cfg.max_gap_ms),
     ]
 
     env = os.environ.copy()
@@ -102,6 +84,16 @@ def infer_video_offline(cfg: OfflineVideoInferConfig, uri: str) -> dict:
 
     elapsed = time.time() - t0
     ok = p.returncode == 0
+
+    upload_result = None
+    if ok:
+        upload_result = upload_latest_event_immediate(
+            event_root=cfg.out_dir,
+            endpoint=os.environ["UPLOAD_ENDPOINT"],
+            token=os.environ["UPLOAD_TOKEN"],
+        )
+        ok = bool(upload_result.get("ok"))
+
     return {
         "ok": ok,
         "returncode": int(p.returncode),
@@ -109,4 +101,5 @@ def infer_video_offline(cfg: OfflineVideoInferConfig, uri: str) -> dict:
         "stderr_tail": _tail(p.stderr),
         "elapsed_sec": float(elapsed),
         "out_dir": str(cfg.out_dir),
+        "upload": upload_result,
     }
