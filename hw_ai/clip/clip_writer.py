@@ -117,7 +117,22 @@ class ClipMeta:
     text_hit: int = 0
     text_passed: bool = False
 
+    def __post_init__(self) -> None:
+        # Backfill SSOT fields from legacy xyxy/score if not provided.
+        if self.bbox is None:
+            self.bbox = [float(self.x1), float(self.y1), float(self.x2), float(self.y2)]
+        # edge_score: default to legacy score unless explicitly set
+        if self.edge_score is None:
+            self.edge_score = float(self.score)
+        if self.complete is None:
+            self.complete = True
+
     # ===== SSOT meta v1 (new fields) =====
+    # Central contract requires these keys.
+    # bbox: [x1, y1, x2, y2] (float)
+    bbox: List[float] = None  # will be filled in __post_init__ if None
+    edge_score: float = 0.0
+    complete: bool = True
     schema_version: str = "v1"
 
     # request/group id (search session)

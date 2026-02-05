@@ -170,6 +170,10 @@ def run_offline_meta_only_from_jsonl(
     t0 = time.time()
 
     try:
+        print(f"[open_jsonl] dets_jsonl={dets_jsonl} uri={uri} out_dir={cfg.out_dir} fps={cfg.fps} seconds={cfg.seconds}", flush=True)
+        from pathlib import Path as _P
+        _jp = _P(str(dets_jsonl))
+        print(f"[open_jsonl] exists={_jp.exists()} size={_jp.stat().st_size if _jp.exists() else None}", flush=True)
         with open(dets_jsonl, "r", encoding="utf-8") as f:
             for idx, line in enumerate(f):
                 if not line.strip():
@@ -234,6 +238,13 @@ def run_offline_meta_only_from_jsonl(
                     match_scores = ms
 
                 events = sel.update(ts_ms, tracks, match_scores=match_scores)
+                if idx % 10 == 0:
+                    print(f"[tick] idx={idx} ts_ms={ts_ms} dets={len(dets)} tracks={len(tracks)} events={len(events)}")
+                if events:
+                    n_start = sum(1 for e in events if getattr(e, 'status', None) == 'START')
+                    n_end = sum(1 for e in events if getattr(e, 'status', None) == 'END')
+                    if n_start or n_end:
+                        print(f"[events] ts_ms={ts_ms} start={n_start} end={n_end} tracks={len(tracks)}")
 
                 for eid in list(active_ids):
                     writer.on_frame(eid, item)
@@ -260,6 +271,11 @@ def run_offline_meta_only_from_jsonl(
                             x1=e.x1, y1=e.y1, x2=e.x2, y2=e.y2,
                             score=e.score,
                             cls=e.cls,
+
+                            # SSOT meta v1 (central contract)
+                            bbox=[float(e.x1), float(e.y1), float(e.x2), float(e.y2)],
+                            edge_score=float(e.score),
+                            complete=True,
 
                             source_path=str(uri),
                             source_native_fps=float(native_fps),
