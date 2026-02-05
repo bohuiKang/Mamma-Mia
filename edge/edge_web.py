@@ -15,7 +15,7 @@ def add_task(task_type, payload=None, headers=None):
     new_task = Task(
         task_type=task_type,
         payload=json.dumps(payload) if payload else None,
-        headers=json.dumps(headers) if headers else None,
+        headers=headers,
         status='PENDING'
     )
     db.session.add(new_task)
@@ -68,7 +68,7 @@ def start_search():
     missing_fields = [field for field in required_fields if field not in data]
     if missing_fields:
         return f"Missing required fields: {', '.join(missing_fields)}", 400
-    headers = dict(request.headers)
+    headers = request.headers.get("Authorization")
     
     task = add_task('SEARCH', payload=data, headers=headers)
     return jsonify({"message": "Search task queued", "id": task.id}), 201
