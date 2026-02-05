@@ -74,7 +74,11 @@ export default function AuditLogsPage() {
                         <h1 className="text-3xl font-bold tracking-tight text-white">로그 관리</h1>
                         <p className="text-slate-400 mt-1">시스템에서 발생한 모든 보안 및 작업 로그를 모니터링합니다.</p>
                     </div>
-                    <Button variant="outline" className="border-slate-800 hover:bg-slate-800 gap-2 rounded-2xl h-11 px-6 transition-all" onClick={fetchLogs}>
+                    <Button
+                        variant="outline"
+                        className="border-slate-700 bg-slate-900/50 hover:bg-slate-800 hover:text-orange-500 hover:border-orange-500/50 gap-2 rounded-2xl h-11 px-6 transition-all text-slate-300 font-bold"
+                        onClick={fetchLogs}
+                    >
                         <Clock className="w-4 h-4" />
                         새로고침
                     </Button>

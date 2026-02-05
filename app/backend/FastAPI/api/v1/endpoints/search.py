@@ -149,7 +149,7 @@ async def notify_edge_devices(search_id: str, params: SearchStartParams, auth_to
                 # [Edge API 스펙] 각 엣지별로 해당 카메라 ID만 전송
                 async with httpx.AsyncClient(timeout=5.0) as client:
                     await client.post(
-                        f"{cctv.cctv_url}/api/v1/edge/search/start",
+                        f"{cctv.cctv_url}/search",
                         json={
                             "search_id": search_id,
                             "request_time": params.request_time, # 백엔드 요청 시각

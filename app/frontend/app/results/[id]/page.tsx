@@ -154,7 +154,7 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
         <div className="min-h-screen bg-[#020617] text-slate-200">
             {/* Header */}
             <header className="sticky top-0 z-40 w-full border-b border-white/5 bg-slate-950/80 backdrop-blur-md">
-                <div className="flex h-16 items-center justify-between px-8">
+                <div className="flex items-center justify-between px-10 pt-10 pb-6">
                     <div className="flex items-center gap-6">
                         <div className="flex items-center gap-3">
                             <div className="w-10 h-10 rounded-xl bg-primary/20 flex items-center justify-center border border-primary/20">
@@ -188,7 +188,7 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
                             <Button
                                 variant="destructive"
                                 size="sm"
-                                className="h-10 px-6 font-black bg-rose-600 hover:bg-rose-700 shadow-xl shadow-rose-900/20 rounded-xl"
+                                className="h-10 px-6 font-black bg-red-500 hover:bg-red-400 shadow-xl shadow-red-500/20 rounded-xl animate-pulse"
                                 onClick={async () => { await stopSearch(id); router.push('/'); }}
                             >
                                 <StopCircle className="w-4 h-4 mr-2" />

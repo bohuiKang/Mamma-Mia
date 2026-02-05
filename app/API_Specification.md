@@ -137,7 +137,7 @@ CCTV 장치 및 위치 정보를 관리합니다.
 #### 9. Edge 서버 수신 API (Edge Server API)
 이 API는 **웹 백엔드가 각 엣지 서버(CCTV)에 호출**하는 규격입니다.
 
-*   **Endpoint**: `POST /api/v1/edge/search/start`
+*   **Endpoint**: `POST /search`
 *   **인증 (Auth)**: `Authorization: Bearer <auth_token>` (Header 필수)
 *   **요청 데이터 (Body)**:
 ```json

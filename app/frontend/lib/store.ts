@@ -18,6 +18,29 @@ export const DEMO_CAMERAS: CCTVCamera[] = [
   { id: "CAM03", label: "중앙 로비 CCTV", x_pos: 40.00, y_pos: 50.00, status: "online", location: "본관 엘리베이터 앞" },
 ];
 
+// Helper to get KST date string (yyyy-MM-ddThh:mm)
+// Helper to get KST date string (yyyy-MM-ddThh:mm)
+const getKstDateTime = (offsetHours: number = 0) => {
+  const now = new Date();
+  if (offsetHours !== 0) {
+    now.setHours(now.getHours() + offsetHours);
+  }
+
+  // Intl.DateTimeFormat을 사용하여 시스템 시간대와 상관없이 KST 기준의 포맷된 문자열을 가져옵니다.
+  const formatter = new Intl.DateTimeFormat("sv-SE", {
+    timeZone: "Asia/Seoul",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+
+  // sv-SE 로케일은 'YYYY-MM-DD HH:mm' 형식을 반환하므로 datetime-local 입력을 위해 'T'로 치환합니다.
+  return formatter.format(now).replace(" ", "T");
+};
+
 export const DEMO_PAST_CANDIDATES: Candidate[] = [];
 
 // 검색 세션 관리를 위한 Zustand 스토어 인터페이스
@@ -79,13 +102,8 @@ export const useSearchStore = create<SearchStore>()(
     (set, get) => ({
       // 초기 기본값 설정
       query: "",
-      startDateTime: (() => {
-        // 기본 시작 시간: 현재로부터 24시간 전
-        const now = new Date();
-        now.setDate(now.getDate() - 1);
-        return now.toISOString().slice(0, 16);
-      })(),
-      endDateTime: new Date().toISOString().slice(0, 16),
+      startDateTime: getKstDateTime(-3),
+      endDateTime: getKstDateTime(0),
       useCurrentTime: true,
       circles: [],
       selectedCctvIds: [],
@@ -144,8 +162,8 @@ export const useSearchStore = create<SearchStore>()(
               return {
                 id: item.search_id,
                 query: item.raw_text || item.prompt,
-                startAtIso: filters.start_time || "",
-                endAtIso: filters.end_time || null,
+                startAtIso: filters.start_time ? filters.start_time.slice(0, 16) : "",
+                endAtIso: filters.end_time ? filters.end_time.slice(0, 16) : null,
                 selectedCctvIds: filters.cctv_ids || [],
                 circles: [],
                 createdAt: item.created_at,
@@ -332,11 +350,9 @@ export const useSearchStore = create<SearchStore>()(
         startDateTime: entry.startAtIso,
         endDateTime: entry.endAtIso || "",
         useCurrentTime: entry.endAtIso === null,
-        selectedCctvIds: entry.selectedCctvIds.filter(id => {
-          const cam = state.cameras.find(c => c.id === id);
-          return cam ? cam.status === "online" : true;
-        }),
-        circles: entry.circles,
+        circles: entry.circles || [],
+        manualOverrideIds: entry.selectedCctvIds || [],
+        selectedCctvIds: entry.selectedCctvIds || [],
         activeHistoryId: entry.id,
       })),
 
@@ -350,12 +366,8 @@ export const useSearchStore = create<SearchStore>()(
 
       resetStore: () => set({
         query: "",
-        startDateTime: (() => {
-          const now = new Date();
-          now.setDate(now.getDate() - 1);
-          return now.toISOString().slice(0, 16);
-        })(),
-        endDateTime: new Date().toISOString().slice(0, 16),
+        startDateTime: getKstDateTime(-3),
+        endDateTime: getKstDateTime(0),
         useCurrentTime: true,
         circles: [],
         selectedCctvIds: [],
