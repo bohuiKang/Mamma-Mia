@@ -138,14 +138,10 @@ async def process_one_event(
             )
         )
         
-        # 백엔드 전송 성공 시 원본 파일 즉시 삭제
+        # 백엔드 전송 성공 시, 삭제할 파일 목록을 Redis Set에 추가
         if send_result:
-            try:
-                os.remove(img_path)
-                os.remove(vid_path)
-                print(f"   🗑️ Deleted files for {pk} after successful send.")
-            except OSError as e:
-                print(f"   ⚠️ Error deleting files for {pk} after send: {e}")
+            await rd.sadd("set:files:processed", str(img_path), str(vid_path))
+            print(f"   ✅ Marked files for {pk} for deletion after successful send.")
 
         return send_result
 

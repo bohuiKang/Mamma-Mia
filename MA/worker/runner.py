@@ -63,6 +63,11 @@ def start_worker():
     print(f"   clip required: {bool(getattr(settings,'CLIP_REQUIRED', False))}")
     print(f"   ✅ max_retry={max_retry}, dlq_stream={dlq_stream}")
 
+    # ✅ [NEW] 비율 기반 스트림 처리를 위한 설정값
+    rt_ratio = int(getattr(settings, "REALTIME_STREAM_RATIO", 5))
+    past_ratio = int(getattr(settings, "PAST_STREAM_RATIO", 1))
+    print(f"   ✅ Stream read ratio: realtime={rt_ratio}, past={past_ratio}")
+
     last_autoclaim_ts = 0.0
     autoclaim_interval_sec = 5.0
 
@@ -91,20 +96,26 @@ def start_worker():
                     if claimed:
                         process_messages(stream, claimed)
 
-            # 2. 비율 기반 스트림 읽기 (5:1 비율)
-            # 2-1. Realtime 스트림에서 최대 5개 메시지 non-blocking으로 읽기
-            rt_resp = readgroup_one(s_rt, group, consumer, block_ms=0, count=5)
-            if rt_resp:
-                for stream_name, messages in rt_resp:
-                    process_messages(stream_name, messages)
+            # 2. 비율 기반 스트림 읽기
+            # 2-1. Realtime 스트림에서 설정된 비율만큼 non-blocking으로 읽기
+            if rt_ratio > 0:
+                rt_resp = readgroup_one(s_rt, group, consumer, block_ms=0, count=rt_ratio)
+                if rt_resp:
+                    for stream_name, messages in rt_resp:
+                        process_messages(stream_name, messages)
             
-            # 2-2. Past 스트림에서 1개 메시지 blocking으로 읽기
-            # (realtime에 메시지가 계속 있어도 past를 처리할 기회를 줌)
-            # block_ms를 주어 CPU 사용 방지
-            past_resp = readgroup_one(s_past, group, consumer, block_ms=1000, count=1)
-            if past_resp:
-                for stream_name, messages in past_resp:
-                    process_messages(stream_name, messages)
+            # 2-2. Past 스트림에서 설정된 비율만큼 blocking으로 읽기
+            if past_ratio > 0:
+                # block_ms를 주어 CPU 사용 방지. rt_resp가 있을 때는 block하지 않음.
+                block_time = 0 if rt_resp else 1000
+                past_resp = readgroup_one(s_past, group, consumer, block_ms=block_time, count=past_ratio)
+                if past_resp:
+                    for stream_name, messages in past_resp:
+                        process_messages(stream_name, messages)
+            
+            # 두 스트림 모두 읽을 내용이 없으면 잠시 대기
+            if not rt_resp and not past_resp:
+                 time.sleep(0.5)
 
         except Exception as e:
             print(f"⚠️ Worker loop error: {e}")

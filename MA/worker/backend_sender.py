@@ -1,5 +1,4 @@
 import json
-import base64
 import time
 import requests
 from ..config import settings  # 설정 불러오기
@@ -19,7 +18,7 @@ def send_to_backend(
     """
     [MODIFIED] 분석 결과를 백엔드 서버로 전송하는 함수.
     - auth_key 헤더 추가
-    - feature_vector를 Base64 인코딩하여 JSON에 포함
+    - feature_vector를 별도 파일 파트로 전송 (효율성)
     - 파일 파트 이름 변경 (thumbnail_image, clip_video)
     - edge_score 필드 추가
     - 전송 실패 시 재시도 로직 추가
@@ -42,14 +41,12 @@ def send_to_backend(
         if key in metadata:
             payload[key] = metadata[key]
     
-    # feature_vector를 base64 문자열로 인코딩하여 JSON에 포함
-    if feature_vector:
-        payload["feature_vector"] = base64.b64encode(feature_vector).decode('utf-8')
-
     # 2. 파일 파트 구성
     files = {"thumbnail_image": ("image.jpg", img_binary, "image/jpeg")}
     if clip_binary:
         files["clip_video"] = ("clip.mp4", clip_binary, "video/mp4")
+    if feature_vector:
+        files["feature_vector"] = ("feature_vector.bin", feature_vector, "application/octet-stream")
 
     # 3. 헤더 구성
     headers = {}
@@ -62,7 +59,8 @@ def send_to_backend(
     
     # 설정 파일의 URL과 엔드포인트를 조합하여 사용
     backend_base_url = getattr(settings, "BACKEND_URL", "http://localhost:8000")
-    target_url = f"{backend_base_url}/api/v1/ai/callback" # TODO: 최종 엔드포인트 확인 필요
+    callback_endpoint = getattr(settings, "BACKEND_CALLBACK_ENDPOINT", "/api/v1/ai/callback")
+    target_url = f"{backend_base_url.rstrip('/')}{callback_endpoint}"
 
     for attempt in range(max_retries):
         try:
