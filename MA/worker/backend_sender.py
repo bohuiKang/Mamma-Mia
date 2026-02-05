@@ -1,10 +1,12 @@
 import json
+import time
 import requests
 from ..config import settings  # 설정 불러오기
 
 
 def send_to_backend(
     *, 
+    auth_key: str | None,
     metadata: dict, 
     event_uid: str, 
     siglip_score: float, 
@@ -14,51 +16,76 @@ def send_to_backend(
     ingest_ts_ms: int | None
 ) -> bool:
     """
-    [NEW] 분석 결과를 백엔드 서버로 전송하는 함수.
-    ReID 특징 벡터를 multipart/form-data에 추가하여 전송합니다.
-
-    반환:
-      - True: 전송 성공 (ACK)
-      - False: 전송 실패 (재시도)
+    [MODIFIED] 분석 결과를 백엔드 서버로 전송하는 함수.
+    - auth_key 헤더 추가
+    - feature_vector를 별도 파일 파트로 전송 (효율성)
+    - 파일 파트 이름 변경 (thumbnail_image, clip_video)
+    - edge_score 필드 추가
+    - 전송 실패 시 재시도 로직 추가
     """
-    # 메타데이터 구성
+    # 1. JSON 페이로드 구성
     payload = {
         "event_uid": event_uid,
         "cctv_id": metadata.get("cctv_id"),
+        "event_id": metadata.get("event_id"),
         "search_id": metadata.get("search_id"),
         "priority": metadata.get("priority"),
         "siglip_score": siglip_score,
     }
     # Optional metadata
+    if metadata.get("edge_score") is not None:
+        payload["edge_score"] = metadata.get("edge_score")
     if ingest_ts_ms is not None:
         payload["ingest_ts_ms"] = ingest_ts_ms
     for key in ["clip_start_time", "clip_end_time", "duration_sec"]:
         if key in metadata:
             payload[key] = metadata[key]
-
-    # 파일 및 벡터 데이터 구성
-    files = {"web_image_path": ("image.jpg", img_binary, "image/jpeg")}
+    
+    # 2. 파일 파트 구성
+    files = {"thumbnail_image": ("image.jpg", img_binary, "image/jpeg")}
     if clip_binary:
-        files["web_clip_path"] = ("clip.mp4", clip_binary, "video/mp4")
+        files["clip_video"] = ("clip.mp4", clip_binary, "video/mp4")
     if feature_vector:
         files["feature_vector"] = ("feature_vector.bin", feature_vector, "application/octet-stream")
 
-    try:
-        resp = requests.post(
-            getattr(settings, "BACKEND_URL", "http://localhost:8000/api/v1/events"), # 예시 URL
-            data={"payload": json.dumps(payload)},
-            files=files,
-            timeout=float(getattr(settings, "BACKEND_TIMEOUT_SEC", 10)),
-        )
-        
-        if 200 <= resp.status_code < 300:
-            print(f"   ✅ Backend send success: {resp.status_code}")
-            return True
-        else:
-            print(f"   ⚠️ Backend send non-2xx: HTTP {resp.status_code}, {resp.text}")
-            return False
+    # 3. 헤더 구성
+    headers = {}
+    if auth_key:
+        headers["auth_key"] = auth_key
 
-    except requests.RequestException as e:
-        print(f"   ⚠️ Backend send failed: {e}")
-        return False
+    # 4. 백엔드 요청 (재시도 로직 포함)
+    max_retries = 3
+    backoff_factor = 1.0
+    
+    # 설정 파일의 URL과 엔드포인트를 조합하여 사용
+    backend_base_url = getattr(settings, "BACKEND_URL", "http://localhost:8000")
+    callback_endpoint = getattr(settings, "BACKEND_CALLBACK_ENDPOINT", "/api/v1/ai/callback")
+    target_url = f"{backend_base_url.rstrip('/')}{callback_endpoint}"
 
+    for attempt in range(max_retries):
+        try:
+            resp = requests.post(
+                target_url,
+                data={"json": json.dumps(payload)},
+                files=files,
+                headers=headers,
+                timeout=float(getattr(settings, "BACKEND_TIMEOUT_SEC", 10)),
+            )
+            
+            if 200 <= resp.status_code < 300:
+                print(f"   ✅ Backend send success: {resp.status_code}")
+                return True
+            else:
+                print(f"   ⚠️ Backend send non-2xx on attempt {attempt + 1}/{max_retries}: HTTP {resp.status_code}, {resp.text}")
+
+        except requests.RequestException as e:
+            print(f"   ⚠️ Backend send failed on attempt {attempt + 1}/{max_retries}: {e}")
+
+        # 마지막 시도가 아니면 백오프 적용
+        if attempt < max_retries - 1:
+            sleep_time = backoff_factor * (2 ** attempt)
+            print(f"      Retrying in {sleep_time:.2f} seconds...")
+            time.sleep(sleep_time)
+    
+    print(f"   ❌ Backend send failed after {max_retries} attempts.")
+    return False

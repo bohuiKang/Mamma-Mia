@@ -165,7 +165,7 @@ app/backend/FastAPI/storage/
 
 ### main ai redis disk folder ### 
 MA/temp_ram_disk/
-MA/config.py
+# MA/config.py
 MA/database.py
 # redis secrets
 deploy/.env
