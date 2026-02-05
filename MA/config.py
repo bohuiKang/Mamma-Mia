@@ -44,7 +44,7 @@ class Settings:
     # AI 워커가 최종 분석 결과를 전송할 콜백 엔드포인트 경로 (새로 추가)
     BACKEND_CALLBACK_ENDPOINT = os.getenv("BACKEND_CALLBACK_ENDPOINT", "/api/v1/search/callback")
     # ingest_api가 완료 신호를 전송할 엔드포인트 경로 (새로 추가)
-    BACKEND_COMPLETE_ENDPOINT = os.getenv("BACKEND_COMPLETE_ENDPOINT", "/api/v1/ai/complete")
+    BACKEND_COMPLETE_ENDPOINT = os.getenv("BACKEND_COMPLETE_ENDPOINT", "/api/v1/search/callback/complete")
 
     BACKEND_TIMEOUT_SEC = float(os.getenv("BACKEND_TIMEOUT_SEC", "10")) # Default를 10초로 변경 (backend_sender와 일관성 유지)
     
