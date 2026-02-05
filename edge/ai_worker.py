@@ -317,7 +317,7 @@ if __name__ == "__main__":
                 cfg = RealtimeVideoInferConfig(weights="models/model.pt")
                 current_model_type = 'YOLO'
             yolo_target = fetch_unsearched_video()
-            if yolo_target:
+            if yolo_target and yolo_target.segment_end_ts_ms:
                 data = infer_video_realtime(cfg, yolo_target.source_path, ctx=context)
                 save_json_path(yolo_target, data['out_path'])
             else:
