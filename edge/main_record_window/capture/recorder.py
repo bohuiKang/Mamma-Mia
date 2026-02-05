@@ -41,7 +41,7 @@ class Recorder:
         self.session_dir = os.path.join(cfg.root_dir, self.session_name)
         os.makedirs(self.session_dir, exist_ok=True)
 
-        self.db_path = str((Path(__file__).resolve().parents[2] / "instance" / "metadata.sqlite3"))
+        self.db_path = str((Path(__file__).resolve().parents[2] / "instance" / "edge_system.db"))
         if not os.path.exists(self.db_path):
             conn = init_db(self.db_path)
             conn.close()

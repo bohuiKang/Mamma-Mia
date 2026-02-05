@@ -31,7 +31,7 @@ class Recorder:
         os.makedirs(self.session_dir, exist_ok=True)
 
         # DB 생성 
-        self.db_path = str((Path(__file__).resolve().parents[2] / "instance" / "metadata.sqlite3"))
+        self.db_path = str((Path(__file__).resolve().parents[2] / "instance" / "edge_system.db"))
         conn = open_db(self.db_path)
         # REPO 준비
         self.repo = SegmentRepo(conn)
