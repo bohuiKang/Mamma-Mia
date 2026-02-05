@@ -6,6 +6,8 @@ import numpy as np
 
 from .types import Det, Detections
 
+from hw_ai.models.ensure import ensure_yolo_weights
+
 @dataclass
 class YoloUltralyticsConfig:
     weights: str = "yolov8n.pt"   # 자동 다운로드됨
@@ -22,6 +24,7 @@ class YoloUltralytics:
     def __init__(self, cfg: YoloUltralyticsConfig):
         from ultralytics import YOLO  # import here to keep deps local
         self.cfg = cfg
+        cfg.weights = ensure_yolo_weights(cfg.weights)
         self.model = YOLO(cfg.weights)
 
     def detect_person(self, frame_bgr: np.ndarray) -> Detections:

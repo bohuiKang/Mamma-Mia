@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from typing import List, Tuple, Union
 
 import torch
+
+from hw_ai.models.ensure import configure_open_clip_cache
 from PIL import Image
 
 try:
@@ -35,6 +37,7 @@ class ClipConfig:
 
 class ClipMatcher:
     def __init__(self, cfg: ClipConfig):
+        configure_open_clip_cache()
         self.cfg = cfg
 
         dev = ClipConfig.normalize_device(cfg.device)
