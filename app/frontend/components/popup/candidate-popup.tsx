@@ -237,7 +237,7 @@ export function CandidatePopup({
                         {/* 마커 아래 카메라 이름 라벨 (확장 모드 아닐 때만 노출) */}
                         {isCurrentCctv && !isExpanded && (
                           <div className="absolute top-full left-1/2 -translate-x-1/2 mt-1 whitespace-nowrap px-1.5 py-0.5 bg-slate-900/90 rounded text-[8px] font-bold text-white border border-white/10">
-                            {m.name}
+                            {m.label}
                           </div>
                         )}
                       </div>

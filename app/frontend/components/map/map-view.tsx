@@ -322,7 +322,7 @@ export function MapView({ className }: MapViewProps) {
                 )}
               </div>
               <div className="absolute top-full mt-2 px-2 py-1 bg-slate-900/90 backdrop-blur-md rounded border border-white/10 text-[9px] font-black text-white opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap shadow-2xl tracking-tighter flex flex-col items-center gap-0.5">
-                <span>{camera.name}</span>
+                <span>{camera.label}</span>
                 {!isActive && <span className="text-[7px] text-red-400 uppercase tracking-tighter">● Disabled</span>}
               </div>
             </div>

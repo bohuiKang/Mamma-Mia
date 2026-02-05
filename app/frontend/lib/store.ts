@@ -11,70 +11,76 @@ import type {
 
 export type { Candidate, CCTVCamera, CircleSelection, SearchHistory };
 
-// Demo CCTV cameras (Synced with actual DB records)
+// 데모용 CCTV 데이터 (DB 데이터가 없을 경우를 대비한 샘플)
 export const DEMO_CAMERAS: CCTVCamera[] = [
-  { id: "CAM01", label: "정문 입구 CCTV", x_pos: 15.50, y_pos: 45.20, status: "online", location_name: "본관 1층 정문" },
-  { id: "CAM02", label: "후문 주차장 CCTV", x_pos: 62.10, y_pos: 12.40, status: "online", location_name: "주장장 B구역" },
-  { id: "CAM03", label: "중앙 로비 CCTV", x_pos: 40.00, y_pos: 50.00, status: "online", location_name: "본관 엘리베이터 앞" },
+  { id: "CAM01", label: "정문 입구 CCTV", x_pos: 15.50, y_pos: 45.20, status: "online", location: "본관 1층 정문" },
+  { id: "CAM02", label: "후문 주차장 CCTV", x_pos: 62.10, y_pos: 12.40, status: "online", location: "주장장 B구역" },
+  { id: "CAM03", label: "중앙 로비 CCTV", x_pos: 40.00, y_pos: 50.00, status: "online", location: "본관 엘리베이터 앞" },
 ];
 
 export const DEMO_PAST_CANDIDATES: Candidate[] = [];
 
+// 검색 세션 관리를 위한 Zustand 스토어 인터페이스
 interface SearchStore {
-  query: string;
-  startDateTime: string;
-  endDateTime: string;
-  useCurrentTime: boolean;
-  circles: CircleSelection[];
-  selectedCctvIds: string[];
-  isDrawingMode: boolean;
-  isSearching: boolean; // 사용자 인터페이스 상에서 탐색이 가동 중인지 여부
-  isExploring: boolean; // 데이터가 실시간으로 수집 중인지 여부 (수집 완료 신호 수신 시 false가 됨)
-  currentSearchId: string | null;
-  activeHistoryId: string | null; // Tracks which history entry is selected
-  realtimeCandidates: Candidate[];
-  pastCandidates: Candidate[];
-  searchHistory: SearchHistory[];
-  favorites: string[];
-  cameras: CCTVCamera[];
-  manualOverrideIds: string[]; // Set of IDs that were manually clicked to flip their state
+  // --- 상태값 (State) ---
+  query: string;               // 사용자 입력 검색어 (프롬프트)
+  startDateTime: string;       // 탐색 시작 일시 (yyyy-MM-ddThh:mm)
+  endDateTime: string;         // 탐색 종료 일시
+  useCurrentTime: boolean;    // 실시간 추적 모드 활성화 여부
+  circles: CircleSelection[];  // 지도상에 그려진 영역 지정 원 목록
+  selectedCctvIds: string[];   // 현재 선택된 CCTV ID 목록
+  isDrawingMode: boolean;      // 지도 영역 그리기 모드 활성 여부
+  isSearching: boolean;        // 현재 사용자가 탐색 세션을 가동 중인지 여부 (UI 제어용)
+  isExploring: boolean;        // 백엔드에서 실시간 분석이 진행 중인지 여부
+  currentSearchId: string | null;  // 현재 진행 중인 탐색 세션의 고유 아이디
+  activeHistoryId: string | null;  // 현재 복원하여 보고 있는 과거 이력 아이디
+  realtimeCandidates: Candidate[]; // 실시간 수집 중인 발견 후보군
+  pastCandidates: Candidate[];     // 과거 데이터 기반 분석 결과 후보군
+  searchHistory: SearchHistory[];  // 탐색 이력 목록
+  favorites: string[];             // 즐겨찾기(보관함) 등록된 후보 아이디 목록
+  cameras: CCTVCamera[];           // 데이터베이스에서 불러온 CCTV 목록
+  manualOverrideIds: string[];     // 사용자가 수동으로 선택/해제한 카메라 아이디
 
-  fetchHistory: () => Promise<void>;
-  fetchCameras: () => Promise<void>;
-  setQuery: (query: string) => void;
-  setStartDateTime: (dt: string) => void;
-  setEndDateTime: (dt: string) => void;
-  setUseCurrentTime: (use: boolean) => void;
-  setIsDrawingMode: (mode: boolean) => void;
-  addCircle: (circle: CircleSelection) => void;
-  removeCircle: (id: string) => void;
-  updateCircleRadius: (id: string, radius: number) => void;
-  clearCircles: () => void;
-  setSelectedCctvIds: (ids: string[]) => void;
-  toggleCctvSelection: (id: string) => void;
-  selectAllCctv: () => void;
-  deselectAllCctv: () => void;
-  startSearch: () => Promise<string | void>;
-  stopSearch: (searchId?: string) => Promise<void>;
-  addRealtimeCandidate: (candidate: Candidate) => void;
-  setPastCandidates: (candidates: Candidate[]) => void;
-  addPastCandidate: (candidate: Candidate) => void;
-  setIsExploring: (isExploring: boolean) => void;
-  fetchPastCandidates: (searchId: string) => Promise<void>;
-  addToHistory: (entry: SearchHistory) => void;
-  restoreFromHistory: (entry: SearchHistory) => void;
-  toggleManualOverride: (id: string) => void;
-  clearManualOverrides: () => void;
-  clearSearchResults: () => void;
-  toggleFavorite: (id: string) => void;
-  resetStore: () => void;
+  // --- 액션 (Actions) ---
+  fetchHistory: () => Promise<void>;           // 외부 API로부터 탐색 이력 로드
+  fetchCameras: () => Promise<void>;           // 외부 API로부터 CCTV 목록 로드
+  setQuery: (query: string) => void;           // 검색어 업데이트
+  setStartDateTime: (dt: string) => void;     // 시작 시간 업데이트
+  setEndDateTime: (dt: string) => void;       // 종료 시간 업데이트
+  setUseCurrentTime: (use: boolean) => void;  // 실시간 모드 토글
+  setIsDrawingMode: (mode: boolean) => void;  // 그리기 모드 토글
+  addCircle: (circle: CircleSelection) => void;// 탐색 구역 추가
+  removeCircle: (id: string) => void;          // 탐색 구역 제거
+  updateCircleRadius: (id: string, radius: number) => void; // 구역 크기 조절
+  clearCircles: () => void;                    // 모든 구역 초기화
+  setSelectedCctvIds: (ids: string[]) => void; // 선택된 CCTV 목록 일괄 업데이트
+  toggleCctvSelection: (id: string) => void;   // 특정 CCTV 선택 상태 반전
+  selectAllCctv: () => void;                   // 모든 온라인 CCTV 선택
+  deselectAllCctv: () => void;                 // 모든 CCTV 선택 해제
+  startSearch: () => Promise<string | void>;   // 백엔드에 탐색 시작 요청 전송
+  stopSearch: (searchId?: string) => Promise<void>; // 탐색 세션 중단 요청
+  addRealtimeCandidate: (candidate: Candidate) => void; // 실시간 결과 추가
+  setPastCandidates: (candidates: Candidate[]) => void;  // 과거 결과 일괄 설정
+  addPastCandidate: (candidate: Candidate) => void;      // 과거 결과 단일 추가
+  setIsExploring: (isExploring: boolean) => void;        // 실시간 분석 상태 설정
+  fetchPastCandidates: (searchId: string) => Promise<void>; // 특정 세션의 결과 로드
+  addToHistory: (entry: SearchHistory) => void;          // 탐색 이력 추가
+  restoreFromHistory: (entry: SearchHistory) => void;    // 특정 이력으로 설정 복원
+  toggleManualOverride: (id: string) => void;            // 수동 오버라이드 상태 반전
+  clearManualOverrides: () => void;                      // 수동 오버라이드 초기화
+  clearSearchResults: () => void;                        // 현재 결과 목록 비우기
+  toggleFavorite: (id: string) => void;                  // 즐겨찾기 상태 반전
+  resetStore: () => void;                                // 스토어 모든 상태 초기화
 }
 
+// Zustand 스토어 생성 및 영속성(Persist) 설정
 export const useSearchStore = create<SearchStore>()(
   persist(
     (set, get) => ({
+      // 초기 기본값 설정
       query: "",
       startDateTime: (() => {
+        // 기본 시작 시간: 현재로부터 24시간 전
         const now = new Date();
         now.setDate(now.getDate() - 1);
         return now.toISOString().slice(0, 16);
@@ -92,9 +98,11 @@ export const useSearchStore = create<SearchStore>()(
       pastCandidates: [],
       searchHistory: [],
       favorites: [],
+      // 개발 환경일 때만 데모 데이터 사용
       cameras: process.env.NODE_ENV === 'development' ? DEMO_CAMERAS : [],
       manualOverrideIds: [],
 
+      // 서버로부터 최신 CCTV 목록을 가져와 매핑
       fetchCameras: async () => {
         try {
           const { default: api } = await import("@/lib/api");
@@ -104,30 +112,28 @@ export const useSearchStore = create<SearchStore>()(
               id: item.cctv_id,
               db_id: item.id,
               label: item.label || "",
-              // Calibrated mapping for MapView zoom 15/16
-              // 50% is the center (37.5665, 126.978)
-              // Lat (Y): Inverse relation (top is 0%, bottom is 100%)
+              // 지도(MapView)상의 이미지 좌표 계산 루틴
               lat: 37.5665 + (50 - item.y_pos) * 0.0001,
-              // Lng (X): Normal relation (left is 0%, right is 100%)
               lng: 126.978 + (item.x_pos - 50) * 0.00012,
               x_pos: item.x_pos,
               y_pos: item.y_pos,
+              location: item.location,
               status: item.status as any,
+              cctv_url: item.cctv_url,
               is_active: item.is_active,
             }));
             if (mapped.length > 0) {
               set({ cameras: mapped });
             } else {
-              // If DB is empty, use empty array in production, but we can keep DEMO for local dev if needed
-              // However, user specifically asked to remove them from production.
               set({ cameras: [] });
             }
           }
         } catch (error) {
-          console.error("Failed to fetch cameras:", error);
+          console.error("CCTV 목록 로드 실패:", error);
         }
       },
 
+      // 과거 탐색 이력을 API를 통해 로드
       fetchHistory: async () => {
         try {
           const { default: api } = await import("@/lib/api");
@@ -148,7 +154,7 @@ export const useSearchStore = create<SearchStore>()(
             set({ searchHistory: mappedHistory });
           }
         } catch (error) {
-          console.error("Failed to fetch search history:", error);
+          console.error("탐색 이력 로드 실패:", error);
         }
       },
 
@@ -163,7 +169,7 @@ export const useSearchStore = create<SearchStore>()(
         circles: state.circles.map((c) => c.id === id ? { ...c, radius } : c),
       })),
       clearCircles: () => set({ circles: [], selectedCctvIds: [], manualOverrideIds: [], activeHistoryId: null }),
-      // CCTV 아이디 목록 설정 (온라인 상태인 카메라만 필터링하여 저장)
+
       setSelectedCctvIds: (ids) => set((state) => ({
         selectedCctvIds: ids.filter(id => {
           const cam = state.cameras.find(c => c.id === id);
@@ -175,7 +181,6 @@ export const useSearchStore = create<SearchStore>()(
           ? state.selectedCctvIds.filter((i) => i !== id)
           : [...state.selectedCctvIds, id],
       })),
-      // 모든 CCTV 선택 (온라인 상태인 것만 골라서 선택)
       selectAllCctv: () => set((state) => ({
         selectedCctvIds: state.cameras.filter((c) => c.status === "online").map((c) => c.id)
       })),
@@ -187,12 +192,13 @@ export const useSearchStore = create<SearchStore>()(
       })),
       clearManualOverrides: () => set({ manualOverrideIds: [] }),
 
+      // 백엔드에 새 탐색 세션 시작을 요청
       startSearch: async () => {
         const state = get();
         try {
           const { default: api } = await import("@/lib/api");
 
-          // 탐색 시작 시 온라인 상태인 카메라만 최종 선별하여 요청 데이터 생성
+          // 실제 요청 보내기 전 온라인 상태인 카메라만 필터링 (최종 검증)
           const onlineSelectedCctvIds = state.selectedCctvIds.filter(id => {
             const cam = state.cameras.find(c => c.id === id);
             return cam?.status === "online";
@@ -210,18 +216,20 @@ export const useSearchStore = create<SearchStore>()(
               request_time: new Date().toISOString(),
               time_range: {
                 search_start_time: state.startDateTime,
-                search_end_time: state.useCurrentTime ? new Date().toISOString().slice(0, 16) : state.endDateTime
+                search_end_time: state.useCurrentTime
+                  ? new Date(new Date().getTime() + (9 * 60 * 60 * 1000)).toISOString().slice(0, 16)
+                  : state.endDateTime
               },
               cctv_ids: onlineSelectedCctvIds
             }
           });
 
           const newId = response.search_id;
-          console.log("New Search ID:", newId);
+          console.log("새 탐색 세션 ID:", newId);
 
           set({
-            isSearching: true,    // 탐색 UI 활성화
-            isExploring: true,    // 실시간 수집 상태 시작
+            isSearching: true,
+            isExploring: true,
             currentSearchId: newId,
             realtimeCandidates: [],
             pastCandidates: [],
@@ -229,11 +237,12 @@ export const useSearchStore = create<SearchStore>()(
           await state.fetchHistory();
           return newId;
         } catch (error) {
-          console.error("Back-end search request failed:", error);
-          alert("Search request failed.");
+          console.error("탐색 시작 요청 실패:", error);
+          alert("탐색 시작 요청 중 오류가 발생했습니다.");
         }
       },
 
+      // 탐색 세션 중단 요청 및 관련 상태 초기화
       stopSearch: async (searchId?: string) => {
         const state = get();
         const targetId = searchId || state.currentSearchId;
@@ -245,29 +254,33 @@ export const useSearchStore = create<SearchStore>()(
             });
           }
         } catch (error) {
-          console.error("Failed to notify back-end of search stop:", error);
+          console.error("탐색 중단 요청 실패:", error);
         }
 
         set({
-          isSearching: false,  // 탐색 UI 비활성화
-          isExploring: false,  // 수집 상태 종료
+          isSearching: false,
+          isExploring: false,
           currentSearchId: null,
-          query: "", // 탐색 중단 시 프롬프트 초기화
+          query: "",
           circles: [],
           selectedCctvIds: [],
           manualOverrideIds: []
         });
       },
+
       addRealtimeCandidate: (candidate) => set((state) => ({
-        // 실시간 후보군 리스트 하단에 새 데이터 추가
         realtimeCandidates: [...state.realtimeCandidates, candidate],
       })),
+
       setPastCandidates: (candidates) => set({ pastCandidates: candidates }),
+
       addPastCandidate: (candidate) => set((state) => ({
-        // 과거 후보군 리스트 하단에 새 데이터 추가 (정렬은 수집 종료 후 수행)
         pastCandidates: [...state.pastCandidates, candidate],
       })),
+
       setIsExploring: (isExploring) => set({ isExploring }),
+
+      // 실시간 통신 외에, 특정 세션의 모든 DB 후보 데이터를 일괄 조회
       fetchPastCandidates: async (searchId) => {
         try {
           const { default: api } = await import("@/lib/api");
@@ -276,16 +289,14 @@ export const useSearchStore = create<SearchStore>()(
             const API_BASE = process.env.NEXT_PUBLIC_API_BASE || '';
 
             const mapped: Candidate[] = response.map((item: any) => {
-              // CandidateRead 스키마 기반 매핑
               const firstImage = (item.images && item.images.length > 0) ? item.images[0] : null;
               const firstClip = (item.clips && item.clips.length > 0) ? item.clips[0] : null;
 
               const thumbnailPath = firstImage?.web_image_path;
               const videoPath = firstClip?.web_clip_path;
 
+              // 백엔드 스키마와 프론트엔드 타입 간의 필드 명칭 조정
               const displayCameraName = item.label || item.cctv_id || "알 수 없는 카메라";
-
-              // [사용자 요청 반영] DB의 clip_start_time을 목록에 노출할 시간으로 매칭
               const actualTime = firstClip?.clip_start_time || item.seen_at;
 
               return {
@@ -307,13 +318,15 @@ export const useSearchStore = create<SearchStore>()(
             set({ pastCandidates: mapped });
           }
         } catch (error) {
-          console.error("Failed to fetch past candidates:", error);
+          console.error("과거 후보군 로드 실패:", error);
         }
       },
+
       addToHistory: (entry) => set((state) => ({
         searchHistory: [entry, ...state.searchHistory].slice(0, 10),
       })),
-      // 이력에서 데이터 복원 (복원 시점에 온라인인 카메라만 다시 선택)
+
+      // 과거 이력을 선택했을 때 해당 시점의 모든 설정을 화면으로 복원
       restoreFromHistory: (entry) => set((state) => ({
         query: entry.query,
         startDateTime: entry.startAtIso,
@@ -321,17 +334,20 @@ export const useSearchStore = create<SearchStore>()(
         useCurrentTime: entry.endAtIso === null,
         selectedCctvIds: entry.selectedCctvIds.filter(id => {
           const cam = state.cameras.find(c => c.id === id);
-          return cam ? cam.status === "online" : true; // DB에 없는 카메라는 일단 유지하거나 필요시 제외
+          return cam ? cam.status === "online" : true;
         }),
         circles: entry.circles,
         activeHistoryId: entry.id,
       })),
+
       toggleFavorite: (candidateId: string) => set((state) => ({
         favorites: state.favorites.includes(candidateId)
           ? state.favorites.filter((id) => id !== candidateId)
           : [...state.favorites, candidateId],
       })),
+
       clearSearchResults: () => set({ realtimeCandidates: [], pastCandidates: [] }),
+
       resetStore: () => set({
         query: "",
         startDateTime: (() => {
@@ -353,14 +369,13 @@ export const useSearchStore = create<SearchStore>()(
     }),
     {
       name: "mia-search-store",
-      // 새로고침 시에도 유지할 상태값들 설정
+      // 브라우저 로컬 저장소에 저장될 상태 범위 정의 (새로고침 시 유지)
       partialize: (state) => ({
         searchHistory: state.searchHistory,
         favorites: state.favorites,
         currentSearchId: state.currentSearchId,
         pastCandidates: state.pastCandidates,
         realtimeCandidates: state.realtimeCandidates,
-        // query는 새로고침 시 초기화되도록 제외
         startDateTime: state.startDateTime,
         endDateTime: state.endDateTime,
         selectedCctvIds: state.selectedCctvIds,

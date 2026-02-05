@@ -26,7 +26,8 @@ async def create_cctv(cctv_in: CCTVCreate, db: Session = Depends(get_session), c
     new_cctv = CCTV(
         cctv_id=cctv_in.cctv_id, 
         label=cctv_in.label, 
-        location=cctv_in.location_name, 
+        location=cctv_in.location, 
+        cctv_url=cctv_in.cctv_url,
         x_pos=cctv_in.x_pos, 
         y_pos=cctv_in.y_pos, 
         is_active=cctv_in.is_active
@@ -45,7 +46,8 @@ async def update_cctv(db_id: int, cctv_in: CCTVUpdate, db: Session = Depends(get
     
     # 전달된 필드만 선택적으로 업데이트
     if cctv_in.label is not None: cctv.label = cctv_in.label
-    if cctv_in.location_name is not None: cctv.location = cctv_in.location_name
+    if cctv_in.location is not None: cctv.location = cctv_in.location
+    if cctv_in.cctv_url is not None: cctv.cctv_url = cctv_in.cctv_url
     if cctv_in.is_active is not None: cctv.is_active = cctv_in.is_active
     if cctv_in.x_pos is not None: cctv.x_pos = cctv_in.x_pos
     if cctv_in.y_pos is not None: cctv.y_pos = cctv_in.y_pos
