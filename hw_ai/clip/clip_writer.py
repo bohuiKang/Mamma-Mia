@@ -12,6 +12,44 @@ import numpy as np
 from hw_ai.clip.ring_buffer import FrameItem
 
 
+def normalize_meta_for_central(meta: dict) -> dict:
+    """
+    Central meta contract (SSOT):
+      - bbox: [x1, y1, x2, y2]
+      - edge_score
+      - complete
+
+    Note: returns a normalized copy (does not mutate the input).
+    """
+    out = dict(meta)  # shallow copy to avoid surprising callers
+
+    # bbox: build from legacy xyxy if needed
+    if "bbox" not in out:
+        if all(k in out for k in ("x1", "y1", "x2", "y2")):
+            out["bbox"] = [
+                float(out.get("x1") or 0.0),
+                float(out.get("y1") or 0.0),
+                float(out.get("x2") or 0.0),
+                float(out.get("y2") or 0.0),
+            ]
+        else:
+            out["bbox"] = [0.0, 0.0, 0.0, 0.0]
+
+    # score -> edge_score
+    if "edge_score" not in out:
+        out["edge_score"] = float(out.get("score") or 0.0)
+
+    # complete:
+    # clip_writer writes meta at close(); reaching this point implies successful close()+meta write path.
+    if "complete" not in out:
+        out["complete"] = True
+
+    # remove legacy keys to avoid schema split
+    for k in ("x1", "y1", "x2", "y2", "score"):
+        out.pop(k, None)
+
+    return out
+
 def _to_msec(it: FrameItem, fallback_fps: float) -> int:
     """
     Prefer CAP_PROP_POS_MSEC if valid.
@@ -247,6 +285,7 @@ class EventClipSession:
         # ===== write meta.json =====
         if self.cfg.save_meta:
             meta = asdict(self.meta)
+            meta = normalize_meta_for_central(meta)
 
             # require cctv_id (no empty)
             if not meta.get("cctv_id"):
