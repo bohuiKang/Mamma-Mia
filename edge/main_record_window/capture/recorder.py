@@ -7,6 +7,7 @@ import subprocess
 import time
 from dataclasses import dataclass
 from typing import Dict, Optional, Tuple
+from pathlib import Path
 
 from fw_config import Config
 from fw_db.schema import init_db, open_db
@@ -40,7 +41,7 @@ class Recorder:
         self.session_dir = os.path.join(cfg.root_dir, self.session_name)
         os.makedirs(self.session_dir, exist_ok=True)
 
-        self.db_path = os.path.join(cfg.root_dir, "metadata.sqlite3")
+        self.db_path = str((Path(__file__).resolve().parents[2] / "instance" / "metadata.sqlite3"))
         if not os.path.exists(self.db_path):
             conn = init_db(self.db_path)
             conn.close()
