@@ -75,7 +75,7 @@ def get_grads(model, dataset):
     net = model.model.to(device)
     net.args = SimpleNamespace(box=7.5, cls=0.5, dfl=1.5)
     criterion = v8DetectionLoss(net)
-    dataloader = DataLoader(dataset, batch_size=4, collate_fn=dataset.collate_fn)
+    dataloader = DataLoader(dataset, batch_size=1, collate_fn=dataset.collate_fn)
     for param in net.parameters():
         param.requires_grad = True
     net.train()
