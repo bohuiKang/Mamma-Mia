@@ -32,6 +32,8 @@ class HttpUploaderConfig:
     endpoint: str
     token: str
     timeout_sec: int = 30
+    # NEW: caller-provided headers (e.g., Authorization from edge_web task)
+    extra_headers: Optional[Dict[str, str]] = None
 
 
 class HttpUploader:
@@ -40,6 +42,7 @@ class HttpUploader:
 
     def upload_event_dir(self, event_dir: Path, *, attempts_so_far: int) -> UploadResult:
         try:
+            _ = attempts_so_far
             event_dir = Path(event_dir)
             meta_fp = event_dir / "meta.json"
             clip_fp = event_dir / "clip.mp4"
@@ -77,10 +80,15 @@ class HttpUploader:
             # Idempotency key (normalized meta 기준)
             idem_key = _build_event_uid(meta)
 
-            headers = {
+            # Base headers (token-based)
+            headers: Dict[str, str] = {
                 "Authorization": f"Bearer {self.cfg.token}",
                 "Idempotency-Key": idem_key,
             }
+
+            # NEW: merge caller headers (caller wins -> can override Authorization)
+            if self.cfg.extra_headers:
+                headers.update({str(k): str(v) for k, v in self.cfg.extra_headers.items()})
 
             meta_json_str = json.dumps(meta, ensure_ascii=False)
 
@@ -92,9 +100,7 @@ class HttpUploader:
                 f"complete={meta.get('complete')}"
             )
 
-            data = {
-                "meta_json": meta_json_str,
-            }
+            data = {"meta_json": meta_json_str}
 
             with thumb_fp.open("rb") as thumb_f, clip_fp.open("rb") as clip_f:
                 files = {
