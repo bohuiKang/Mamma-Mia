@@ -82,7 +82,7 @@ class HttpUploader:
 
             # Base headers (token-based)
             headers: Dict[str, str] = {
-                # "Authorization": self.cfg.token,
+                "Authorization": self.cfg.token,
                 "auth-key": self.cfg.token,
                 "auth_key": self.cfg.token,
                 "Idempotency-Key": idem_key,
