@@ -243,7 +243,7 @@ if __name__ == "__main__":
                 data = search_target.pop()
                 if data == "START" and search_target:
                     data = search_target.pop()
-                    infer_video_offline_from_jsonl(
+                    print(infer_video_offline_from_jsonl(
                         uri=data['source_path'],
                         dets_jsonl=data['meta_json_path'],
                         seconds=12.0,
@@ -252,11 +252,12 @@ if __name__ == "__main__":
                         raw_text=current_task['payload']['raw_text'],
                         cctv_id=current_task['payload']['cctv_id'],
                         search_id=current_task['payload']['search_id'],
-                        complete = False if search_target else True,
+                        complete=False if search_target else True,
                         priority=1,
                         headers=current_task.get('headers'),
+                        upload_token=current_task['headers'],
                         upload_endpoint="http://ai.mammamias.work/api/v1/ingest"
-                    )
+                    )['upload'])
 
                 else:
                     infer_video_offline_from_jsonl(
@@ -271,6 +272,7 @@ if __name__ == "__main__":
                         complete = False if search_target else True,
                         priority=2,
                         headers=current_task.get('headers'),
+                        upload_token=current_task['headers'],
                         upload_endpoint="http://ai.mammamias.work/api/v1/ingest"
                     )
 
