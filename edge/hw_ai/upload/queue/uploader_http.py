@@ -26,26 +26,24 @@ def _normalize_bearer(token: str) -> str:
 
 def _idempotency_key(meta: Dict[str, Any]) -> str:
     """
-    안전한 길이/문자만 쓰는 idempotency key (고정 32 hex)
+    안정적인 idempotency key (32 hex)
     - event_id 우선
     - 없으면 meta 전체를 정렬해서 해시
     """
     base = str(meta.get("event_id") or "")
     if not base:
         base = json.dumps(meta, sort_keys=True, ensure_ascii=False)
-    return hashlib.md5(base.encode("utf-8"), usedforsecurity=False).hexdigest()  # 32 chars
+    return hashlib.md5(base.encode("utf-8"), usedforsecurity=False).hexdigest()
 
 
 def _pick_thumb(event_dir: Path) -> Path:
     """
-    thumb.jpg만 고정하면 현장에서 자주 깨짐.
-    thumb.(jpg|jpeg|png|webp) 순서로 탐색.
+    thumb.jpg 고정 대신 여러 확장자 지원
     """
     for name in ("thumb.jpg", "thumb.jpeg", "thumb.png", "thumb.webp"):
         fp = event_dir / name
         if fp.exists():
             return fp
-    # 기존 규칙 유지(에러 메시지 일관성)
     return event_dir / "thumb.jpg"
 
 
@@ -65,9 +63,9 @@ class HttpUploaderConfig:
     endpoint: str
     token: str
     timeout_sec: int = 30
-    # caller-provided headers (e.g., Authorization from edge_web)
+    # caller-provided headers (e.g., from edge_web)
     extra_headers: Optional[Dict[str, str]] = None
-    # 선택: auth-key류를 여전히 요구하는 서버가 있을 때만 True
+    # 혹시 서버가 legacy 키도 보던 시절 대비용(기본 False 유지)
     send_legacy_auth_keys: bool = False
 
 
@@ -100,7 +98,7 @@ class HttpUploader:
             except Exception:
                 meta = dict(raw_meta)
 
-            # (너 흐름 유지) 중앙 기준 최소 필드 체크
+            # (현재 로직 유지) 중앙 기준 최소 필드 체크
             missing = [k for k in ("bbox", "edge_score", "complete") if k not in meta]
             if missing:
                 return UploadResult(
@@ -111,26 +109,35 @@ class HttpUploader:
 
             idem_key = _idempotency_key(meta)
 
-            # headers: 기본은 Authorization만. (Bearer 보장)
+            # ----------------------------
+            # headers 구성 (여기가 핵심)
+            # ----------------------------
             headers: Dict[str, str] = {
                 "Idempotency-Key": idem_key,
             }
 
-            # extra_headers가 있으면 caller가 최우선(override)
+            # extra_headers 병합: Authorization은 절대 덮지 못하게 막음
             if self.cfg.extra_headers:
-                headers.update({str(k): str(v) for k, v in self.cfg.extra_headers.items()})
+                for k, v in self.cfg.extra_headers.items():
+                    if str(k).lower() == "authorization":
+                        continue
+                    headers[str(k)] = str(v)
 
-            # Authorization이 아직 없으면 token으로 채움
-            if "Authorization" not in headers and self.cfg.token:
-                headers["Authorization"] = _normalize_bearer(self.cfg.token)
+            # Authorization은 cfg.token으로 "무조건" 고정 (Bearer 보장)
+            auth = _normalize_bearer(self.cfg.token)
+            if not auth:
+                return UploadResult(ok=False, error_type="unknown", error_message="Authorization token is empty")
+            headers["Authorization"] = auth
 
             # legacy auth-key 필요하면 선택적으로
             if self.cfg.send_legacy_auth_keys and self.cfg.token:
                 headers.setdefault("auth-key", self.cfg.token)
                 headers.setdefault("auth_key", self.cfg.token)
 
+            # ----------------------------
+            # multipart body
+            # ----------------------------
             meta_json_str = json.dumps(meta, ensure_ascii=False)
-
             data = {"meta_json": meta_json_str}
 
             with thumb_fp.open("rb") as thumb_f, clip_fp.open("rb") as clip_f:
@@ -151,12 +158,27 @@ class HttpUploader:
                 return UploadResult(ok=True, http_status=r.status_code)
 
             if 400 <= r.status_code < 500:
-                return UploadResult(ok=False, http_status=r.status_code, error_type="http_4xx", error_message=r.text[:500])
+                return UploadResult(
+                    ok=False,
+                    http_status=r.status_code,
+                    error_type="http_4xx",
+                    error_message=r.text[:500],
+                )
 
             if 500 <= r.status_code < 600:
-                return UploadResult(ok=False, http_status=r.status_code, error_type="http_5xx", error_message=r.text[:500])
+                return UploadResult(
+                    ok=False,
+                    http_status=r.status_code,
+                    error_type="http_5xx",
+                    error_message=r.text[:500],
+                )
 
-            return UploadResult(ok=False, http_status=r.status_code, error_type="unknown", error_message=r.text[:500])
+            return UploadResult(
+                ok=False,
+                http_status=r.status_code,
+                error_type="unknown",
+                error_message=r.text[:500],
+            )
 
         except requests.RequestException as e:
             return UploadResult(ok=False, error_type="network", error_message=str(e))
