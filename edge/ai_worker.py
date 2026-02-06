@@ -136,24 +136,24 @@ def fetch_search_targets(start_time, end_time):
             # 1. 조건 필터링
             # - 시작 시간이 범위 내에 있거나
             # - 삭제되지 않은 데이터여야 함
-            stmt = (
-                Segment.query.filter(
-                    Segment.segment_end_ts_ms >= st_ms,
-                    Segment.segment_start_ts_ms <= et_ms,
-                    Segment.deleted_at_ms == None
-                )
-                .order_by(Segment.segment_start_ts_ms.asc()) # 시간순 정렬
+            segments = (
+            Segment.query.with_entities(Segment.source_path, Segment.meta_json_path)
+            .filter(
+                Segment.segment_end_ts_ms >= st_ms,
+                Segment.segment_start_ts_ms <= et_ms,
+                Segment.deleted_at_ms == None
             )
-            
-            segments = stmt.all()
+            .order_by(Segment.segment_start_ts_ms.asc())
+            .all()
+        )
 
-            results = []
-            for s in segments:
-                item = s.__dict__.copy()
-                item.pop('_sa_instance_state', None)  # 불필요한 내부 필드 제거
-                results.append(item)
-            
-            return results
+        # 결과 변환 (이미 필요한 필드만 왔으므로 pop이 필요 없음)
+        results = [
+            {"source_path": s.source_path, "meta_json_path": s.meta_json_path} 
+            for s in segments
+        ]
+        
+        return results
         
     else:
         print("[SEARCH] Invalid Start time or end time")
