@@ -102,4 +102,4 @@ def search():
             break
 
 if __name__ == "__main__":
-    search()
+    train_logic()

@@ -4,6 +4,7 @@ from ultralytics.data.utils import check_det_dataset
 from ultralytics.data.dataset import YOLODataset
 
 import torch
+import os
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 from types import SimpleNamespace
@@ -117,6 +118,8 @@ def encode_grads(grads):
 def train_and_send(model, dataset):
     grads = get_grads(model, dataset)
 
+    print(len(grads))
+
     # 3. JSON 데이터 구성
     data = {
         "edge_id": "jetson_node_01",
@@ -127,7 +130,7 @@ def train_and_send(model, dataset):
     }
 
     # 4. 메인 서버에 request 시도
-    SERVER_URL = "http://fl.mammamias.work/collect-grads"
+    SERVER_URL = "http://localhost:8000/collect-grads" # "http://fl.mammamias.work/collect-grads"
     try:
         # json 인자에 data를 넣으면 requests 라이브러리가 자동으로 
         # Content-Type: application/json 설정과 직렬화를 수행합니다.
@@ -144,7 +147,13 @@ def train_and_send(model, dataset):
         print(f"연결 실패: 서버와 통신할 수 없습니다. ({e})")
 
 if __name__ == "__main__":
-    data_info = check_det_dataset('coco128.yaml')
+    model = YOLO("yolov8n.pt")
+    data_info = {
+        'train': os.path.join("output", "dataset", "images"),
+        'val': os.path.join("output", "dataset", "images"),
+        'nc': len(model.names.copy()),
+        'names': model.names.copy()
+    }
     dataset = YOLODataset(
         img_path=data_info['train'],
         data=data_info,

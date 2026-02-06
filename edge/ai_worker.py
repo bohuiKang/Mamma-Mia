@@ -29,7 +29,7 @@ def get_latest_pending_tasks_by_type() -> Optional[Dict[str, Any]]:
         # 3. 가장 우선순위가 높은 PENDING 태스크 하나만 가져오기
         stmt = (
             select(Task)
-            .where(Task.status == 'PENDING')
+            .where(Task.status.in_(['PENDING', 'WORKING']))
             .order_by(priority_order, Task.created_at.desc())
             .limit(1)
         )
@@ -165,15 +165,15 @@ def preprocess_data(search_target, context):
 
     while idx >= 0 and needs_yolo_processing:
         target = search_target[idx]
-                            
+        print(target)
         # 2. meta_json_path 존재 여부 확인
         # None이거나 비어있다면(분석이 안 된 상태라면)
         if not target.get('meta_json_path'):
-            print(f" -> [{idx}] 미분석 세그먼트 발견: {target['segment_path']}")
+            print(f" -> [{idx}] 미분석 세그먼트 발견: {target['source_path']}")
                                 
             # 오프라인 YOLO 추론 실행 (이전 저장 로직 활용)
             # 이 안에서 jsonl 생성 및 DB 업데이트가 일어난다고 가정
-            new_path = infer_video_realtime(RealtimeVideoInferConfig(weights="models/model.pt"), target['segment_path'], ctx=context)
+            new_path = infer_video_realtime(RealtimeVideoInferConfig(weights="models/model.pt"), target['source_path'], ctx=context)
                                 
             if new_path:
                 target['meta_json_path'] = new_path
@@ -187,10 +187,7 @@ def preprocess_data(search_target, context):
             print(f" -> [{idx}] 이미 분석된 데이터 존재. 최신성 확보됨.")
             needs_yolo_processing = False # 플래그를 꺼서 while문 탈출
             context.close()
-                                
-    print("[SEARCH] YOLO 전처리 단계 종료.")
-
-    return search_target
+            return search_target
 
 
 if __name__ == "__main__":
@@ -312,6 +309,8 @@ if __name__ == "__main__":
             train_and_send(context._yolo.impl.model, dataset)
             end_task("TRAIN")
             del dataset
+            context.close()
+            context.get_yolo(YoloConfig(weights="models/model.pt"))
             gc.collect()
 
         else: # 일반 YOLO

@@ -82,8 +82,9 @@ class HttpUploader:
 
             # Base headers (token-based)
             headers: Dict[str, str] = {
-                # "Authorization": self.cfg.token,
+                "Authorization": self.cfg.token,
                 "auth-key": self.cfg.token,
+                "auth_key": self.cfg.token,
                 "Idempotency-Key": idem_key,
             }
             # NEW: merge caller headers (caller wins -> can override Authorization)
@@ -101,7 +102,7 @@ class HttpUploader:
             )
 
             data = {"meta_json": meta_json_str}
-
+            print(thumb_fp)
             with thumb_fp.open("rb") as thumb_f, clip_fp.open("rb") as clip_f:
                 files = {
                     "thumbnail_image": ("thumb.jpg", thumb_f, "image/jpeg"),
@@ -115,6 +116,9 @@ class HttpUploader:
                     files=files,
                     timeout=self.cfg.timeout_sec,
                 )
+
+                print(r.status_code)
+                print(r.text)
 
             if 200 <= r.status_code < 300:
                 return UploadResult(ok=True, http_status=r.status_code)
