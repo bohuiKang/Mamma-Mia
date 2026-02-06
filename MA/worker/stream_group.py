@@ -13,8 +13,15 @@ def create_group_if_needed(stream: str, group: str):
 def autoclaim_pending(stream: str, group: str, consumer: str, idle_ms: int, count: int):
     """✅ pending 자동 회수(재처리)"""
     try:
-        _next_id, claimed = rd.xautoclaim(stream, group, consumer, idle_ms, "0-0", count=count)
-        return claimed
+        raw_result = rd.xautoclaim(stream, group, consumer, idle_ms, "0-0", count=count)
+
+        if isinstance(raw_result, (list, tuple)) and len(raw_result) >= 2:
+            _next_id = raw_result[0]
+            claimed = raw_result[1]
+            return claimed
+        else:
+            print(f"   ⚠️ [AUTOCLAIM] Unexpected xautoclaim result format for stream={stream}: {raw_result}")
+            return []
     except Exception as e:
         print(f"   ⚠️ [AUTOCLAIM] failed stream={stream}: {e}")
         return []

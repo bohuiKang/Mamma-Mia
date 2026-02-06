@@ -1,12 +1,19 @@
 import json
+import logging
 import time
 import requests
-from ..config import settings  # 설정 불러오기
+from MA.config import settings  # 설정 불러오기
+
+# --- 로깅 설정 ---
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+logger = logging.getLogger(__name__)
+# 디버그 레벨 로깅을 원할 경우 아래 주석 해제
+# logger.setLevel(logging.DEBUG)
 
 
 def send_to_backend(
     *, 
-    auth_key: str | None,
+    auth_token: str | None,
     metadata: dict, 
     event_uid: str, 
     siglip_score: float, 
@@ -17,12 +24,13 @@ def send_to_backend(
 ) -> bool:
     """
     [MODIFIED] 분석 결과를 백엔드 서버로 전송하는 함수.
-    - auth_key 헤더 추가
-    - feature_vector를 별도 파일 파트로 전송 (효율성)
-    - 파일 파트 이름 변경 (thumbnail_image, clip_video)
-    - edge_score 필드 추가
-    - 전송 실패 시 재시도 로직 추가
+    - Authorization: Bearer 헤더 사용
+    - auth_token 누락 시 전송 실패 처리
     """
+    if not auth_token:
+        logger.error(f"[Task:{event_uid}] Backend send failed: auth_token is missing.")
+        return False
+
     # 1. JSON 페이로드 구성
     payload = {
         "event_uid": event_uid,
@@ -49,18 +57,17 @@ def send_to_backend(
         files["feature_vector"] = ("feature_vector.bin", feature_vector, "application/octet-stream")
 
     # 3. 헤더 구성
-    headers = {}
-    if auth_key:
-        headers["auth_key"] = auth_key
+    headers = {"Authorization": f"Bearer {auth_token}"}
 
     # 4. 백엔드 요청 (재시도 로직 포함)
     max_retries = 3
     backoff_factor = 1.0
     
-    # 설정 파일의 URL과 엔드포인트를 조합하여 사용
     backend_base_url = getattr(settings, "BACKEND_URL", "http://localhost:8000")
     callback_endpoint = getattr(settings, "BACKEND_CALLBACK_ENDPOINT", "/api/v1/ai/callback")
     target_url = f"{backend_base_url.rstrip('/')}{callback_endpoint}"
+
+    logger.debug(f"[Task:{event_uid}] Sending to backend '{target_url}'. Payload:\n{json.dumps(payload, indent=2)}")
 
     for attempt in range(max_retries):
         try:
@@ -73,19 +80,18 @@ def send_to_backend(
             )
             
             if 200 <= resp.status_code < 300:
-                print(f"   ✅ Backend send success: {resp.status_code}")
+                logger.info(f"[Task:{event_uid}] Backend send success (HTTP {resp.status_code})")
                 return True
             else:
-                print(f"   ⚠️ Backend send non-2xx on attempt {attempt + 1}/{max_retries}: HTTP {resp.status_code}, {resp.text}")
+                logger.warning(f"[Task:{event_uid}] Backend send non-2xx on attempt {attempt + 1}/{max_retries}: HTTP {resp.status_code}, {resp.text}")
 
         except requests.RequestException as e:
-            print(f"   ⚠️ Backend send failed on attempt {attempt + 1}/{max_retries}: {e}")
+            logger.error(f"[Task:{event_uid}] Backend send failed on attempt {attempt + 1}/{max_retries}: {e}")
 
-        # 마지막 시도가 아니면 백오프 적용
         if attempt < max_retries - 1:
             sleep_time = backoff_factor * (2 ** attempt)
-            print(f"      Retrying in {sleep_time:.2f} seconds...")
+            logger.info(f"[Task:{event_uid}] Retrying in {sleep_time:.2f} seconds...")
             time.sleep(sleep_time)
     
-    print(f"   ❌ Backend send failed after {max_retries} attempts.")
+    logger.error(f"[Task:{event_uid}] Backend send failed after {max_retries} attempts.")
     return False

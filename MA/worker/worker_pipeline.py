@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import os
 from datetime import datetime
 from pathlib import Path
@@ -10,12 +11,20 @@ import aiofiles
 import sys
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 
-from config import settings
+from MA.config import settings
 from MA.reid import ReIDExtractor
 from MA.query_generator import generate_siglip_query
 from .redis_client import rd
 from .image_utils import crop_image_from_bytes
 from .backend_sender import send_to_backend
+from MA.backend_utils import send_completion_signal
+
+# --- 로깅 설정 ---
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+logger = logging.getLogger(__name__)
+# 디버그 레벨 로깅을 원할 경우 아래 주석 해제
+# logger.setLevel(logging.DEBUG)
+
 
 # --- Configuration ---
 STORAGE_BASE_PATH = Path(os.getenv("MAMIA_STORAGE_PATH", Path(__file__).resolve().parents[2] / "storage"))
@@ -25,111 +34,110 @@ async def process_one_event(
     *, siglip, reid, stream_name: str, msg_id: str, msg_data: dict
 ) -> bool:
     """
-    [NEW] 비동기 I/O 기반의 이벤트 처리 파이프라인.
-    Stream에서 파일 경로를 받아 이미지를 처리하고, 벡터를 추출하여 백엔드로 전송합니다.
+    [MODIFIED] 비동기 I/O 기반의 이벤트 처리 파이프라인.
+    Stream에서 event_uid를 받아 Redis Hash에서 전체 데이터를 조회하여 처리합니다.
 
     반환:
       - True: 작업 성공 또는 복구 불가능한 오류로 인한 ACK 처리
       - False: 일시적 오류로 인한 재시도 (ACK 미처리)
     """
-    pk = msg_data.get("pk")
-    search_id = msg_data.get("search_id")
-    raw_text = msg_data.get("raw_text")
+    event_uid = msg_data.get("event_uid")
     auth_key = msg_data.get("auth_key")
-    img_path_str = msg_data.get("img_path")
-    vid_path_str = msg_data.get("vid_path")
-    bbox_str = msg_data.get("bbox")
+    search_id = msg_data.get("search_id")
 
-    if not all([pk, search_id, raw_text, img_path_str, vid_path_str, bbox_str]):
-        print(f"   ⚠️ Missing required data in stream message {msg_id}: {msg_data}")
-        return True  # 메시지 데이터가 잘못되었으므로 재시도해도 소용없음
+    if not all([event_uid, auth_key, search_id]):
+        logger.warning(f"Missing event_uid, auth_key, or search_id in stream message {msg_id}: {msg_data}. Discarding.")
+        return True # 필수 데이터 없으면 재시도 무의미
 
-    print(f"\n✅ Task: {pk} (stream={stream_name}, msg_id={msg_id})")
+    logger.info(f"▶️ [Task:{event_uid}] Received from stream '{stream_name}' (msg_id={msg_id})")
 
     try:
-        # --- 1. 쿼리 생성 및 조회 ---
+        # --- 1. Redis Hash에서 이벤트 데이터 조회 ---
+        event_key = f"event:{event_uid}"
+        event_data = await rd.hgetall(event_key)
+
+        if not event_data:
+            logger.error(f"[Task:{event_uid}] Event data not found in Redis Hash for key '{event_key}'. Discarding.")
+            return True
+        logger.debug(f"[Task:{event_uid}] Fetched data from Redis Hash '{event_key}':\n{json.dumps(event_data, indent=2)}")
+
+
+        # --- 2. 쿼리 생성 및 조회 ---
+        raw_text = event_data.get("raw_text")
         search_key = f"search:{search_id}"
         english_query = await rd.hget(search_key, "english_query")
         
-        if not english_query:
-            print(f"   💬 Generating new query for search_id={search_id}")
-            # generate_siglip_query는 동기 함수이므로 executor에서 실행
+        if not english_query and raw_text:
+            logger.info(f"[Task:{event_uid}] Generating new query for search_id={search_id}")
             loop = asyncio.get_running_loop()
             english_query = await loop.run_in_executor(
                 None, generate_siglip_query, raw_text
             )
             await rd.hset(search_key, "english_query", english_query)
-            await rd.expire(search_key, 86400) # 24시간 TTL 설정
-            print(f"   ✅ Query cached for {search_key} with 24h TTL.")
+            await rd.expire(search_key, 86400)
+            logger.info(f"[Task:{event_uid}] Query cached for '{search_key}' with 24h TTL.")
 
-        # --- 2. 데이터 준비 ---
+        # --- 3. 데이터 준비 ---
+        img_path_str = event_data.get("img_path")
+        vid_path_str = event_data.get("vid_path")
+        bbox_str = event_data.get("bbox")
+        
+        if not all([img_path_str, vid_path_str, bbox_str]):
+            logger.error(f"[Task:{event_uid}] Missing file path or bbox in event data. Discarding.")
+            return True
+            
         img_path = Path(img_path_str)
         vid_path = Path(vid_path_str)
         bbox = json.loads(bbox_str)
 
-        # --- 3. 원본 이미지 비동기 로딩 및 Crop ---
+        # --- 4. 원본 이미지 비동기 로딩 및 Crop ---
         async with aiofiles.open(img_path, "rb") as f:
             img_binary = await f.read()
 
         cropped_img_np = crop_image_from_bytes(img_binary, bbox)
         if cropped_img_np is None:
-            print(f"   ❌ Cropping failed for {pk}. Discarding.")
-            # 파일이 존재하는데 crop 실패한 경우, 재시도는 무의미. ACK 처리.
-            # 파일 삭제 로직 추가 가능
+            logger.error(f"[Task:{event_uid}] Cropping failed. Discarding.")
             return True
 
-        # --- 4. SigLIP 필터링 ---
-        # siglip 객체의 predict가 동기 함수일 수 있으므로 thread-safe하게 호출 필요
+        # --- 5. SigLIP 필터링 ---
+        logger.info(f"[Task:{event_uid}] Running SigLIP filtering...")
         loop = asyncio.get_running_loop()
         siglip_score = await loop.run_in_executor(
             None, siglip.predict, cropped_img_np, english_query
         )
         siglip_score = float(siglip_score)
-        print(f"   🔎 SigLIP score={siglip_score:.4f} (th={getattr(settings,'SIGLIP_THRESHOLD',0.3)})")
+        logger.info(f"[Task:{event_uid}] SigLIP score={siglip_score:.4f} (Threshold={getattr(settings,'SIGLIP_THRESHOLD',0.3)})")
 
         if siglip_score < float(getattr(settings, "SIGLIP_THRESHOLD", 0.3)):
-            print(f"   ❌ SigLIP score below threshold. Discarding {pk}.")
-            # 임계치 미달 시 원본 파일 즉시 삭제
+            logger.info(f"[Task:{event_uid}] SigLIP score below threshold. Discarding.")
             try:
                 os.remove(img_path)
                 os.remove(vid_path)
-                print(f"   🗑️ Deleted files for {pk} due to low score.")
+                logger.info(f"[Task:{event_uid}] Deleted files due to low score: {img_path}, {vid_path}")
             except OSError as e:
-                print(f"   ⚠️ Error deleting files for {pk}: {e}")
+                logger.warning(f"[Task:{event_uid}] Error deleting files: {e}")
             return True
 
-        # --- 5. ReID 벡터 추출 ---
-        # ReIDExtractor.extract_vector는 내부적으로 동기 모델 추론을 수행합니다.
+        # --- 6. ReID 벡터 추출 ---
+        logger.info(f"[Task:{event_uid}] Running ReID feature extraction...")
         vector_bytes = await loop.run_in_executor(
             None, reid.extract_vector, cropped_img_np
         )
         if not vector_bytes:
-            print(f"   ❌ Feature vector extraction failed for {pk}. Discarding.")
+            logger.error(f"[Task:{event_uid}] Feature vector extraction failed. Discarding.")
             return True
+        logger.info(f"[Task:{event_uid}] ReID feature extraction complete.")
 
-        # --- 6. 백엔드 전송 ---
+        # --- 7. 백엔드 전송 ---
         async with aiofiles.open(vid_path, "rb") as f:
             clip_binary = await f.read()
-        
-        cctv_id, event_id = pk.split('_', 1)
-        
-        metadata = {
-            "cctv_id": cctv_id,
-            "event_id": event_id,
-            "search_id": search_id,
-            "priority": msg_data.get("priority"),
-            "edge_score": msg_data.get("edge_score"),
-            "clip_start_time": msg_data.get("clip_start_time"),
-            "clip_end_time": msg_data.get("clip_end_time"),
-            "duration_sec": msg_data.get("duration_sec"),
-        }
         
         send_result = await loop.run_in_executor(
             None,
             lambda: send_to_backend(
-                auth_key=auth_key,
-                metadata=metadata,
-                event_uid=pk,
+                auth_token=auth_key,
+                metadata=event_data,
+                event_uid=event_uid,
                 siglip_score=siglip_score,
                 img_binary=img_binary,
                 clip_binary=clip_binary,
@@ -138,20 +146,30 @@ async def process_one_event(
             )
         )
         
-        # 백엔드 전송 성공 시, 삭제할 파일 목록을 Redis Set에 추가
+        # --- 8. 후속 처리 ---
         if send_result:
             await rd.sadd("set:files:processed", str(img_path), str(vid_path))
-            print(f"   ✅ Marked files for {pk} for deletion after successful send.")
-
+            logger.info(f"[Task:{event_uid}] Marked files for deletion after successful send.")
+            
+            # 'complete' 플래그 확인 및 신호 전송
+            if event_data.get("complete") == "1":
+                cctv_id = event_data.get("cctv_id")
+                logger.info(f"[Task:{event_uid}] 'complete' flag is set. Sending completion signal for cctv '{cctv_id}'.")
+                await loop.run_in_executor(
+                    None,
+                    lambda: send_completion_signal(
+                        search_id=search_id,
+                        cctv_id=cctv_id,
+                        auth_token=auth_key
+                    )
+                )
+        
         return send_result
 
     except FileNotFoundError as e:
-        print(f"   ❌ File not found for event {pk}: {e}. Discarding.")
-        return True # 파일이 없으면 재시도해도 소용없음
+        logger.error(f"[Task:{event_uid}] File not found: {e}. Discarding.")
+        return True
     except Exception as e:
-        print(f"   ⚠️ Unhandled error processing {pk}: {e}. Retrying...")
-        import traceback
-        traceback.print_exc()
-        return False # 원인 불명 오류는 재시도
-
+        logger.error(f"[Task:{event_uid}] Unhandled error processing event: {e}", exc_info=True)
+        return False
 

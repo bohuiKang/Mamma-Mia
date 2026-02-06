@@ -1,11 +1,16 @@
 import requests
-from ..config import settings
+from typing import Optional
+from MA.config import settings
 
-def send_completion_signal(search_id: str, cctv_id: str):
+def send_completion_signal(search_id: str, cctv_id: str, auth_token: Optional[str] = None):
     """
-    특정 CCTV의 탐색이 완료되었음을 백엔드에 알리는 함수.
-    Fire-and-forget 방식으로 호출되며, 실패 시 간단한 로그만 남깁니다.
+    [MODIFIED] 특정 CCTV의 탐색이 완료되었음을 백엔드에 알리는 함수.
+    auth_token이 없으면 요청을 보내지 않습니다.
     """
+    if not auth_token:
+        print(f"     ❌ Error sending completion signal: auth_token is missing for search {search_id}, cctv {cctv_id}.")
+        return
+
     try:
         backend_base_url = getattr(settings, "BACKEND_URL", "http://localhost:8000")
         complete_endpoint = getattr(settings, "BACKEND_COMPLETE_ENDPOINT", "/api/v1/ai/complete")
@@ -15,11 +20,13 @@ def send_completion_signal(search_id: str, cctv_id: str):
             "search_id": search_id,
             "cctv_id": cctv_id,
         }
-        
+
+        headers = {"Authorization": f"Bearer {auth_token}"}
+
         print(f"  -> Sending completion signal for {cctv_id} in search {search_id} to {target_url}")
-        
-        resp = requests.post(target_url, json=payload, timeout=5)
-        
+
+        resp = requests.post(target_url, json=payload, timeout=5, headers=headers)
+
         if 200 <= resp.status_code < 300:
             print(f"     ✅ Completion signal sent successfully.")
         else:

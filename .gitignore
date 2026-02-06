@@ -165,7 +165,6 @@ app/backend/FastAPI/storage/
 
 ### main ai redis disk folder ### 
 MA/temp_ram_disk/
-# MA/config.py
 MA/database.py
 # redis secrets
 deploy/.env
@@ -181,3 +180,7 @@ output/
 
 # Docker PostgreSQL data
 app/docker/pgdata/
+
+# 중앙 ai 로컬 스토리지
+storage
+test

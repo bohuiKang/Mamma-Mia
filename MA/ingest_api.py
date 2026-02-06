@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import os
 from datetime import datetime
 from pathlib import Path
@@ -14,6 +15,13 @@ import sys
 sys.path.append(str(Path(__file__).resolve().parents[1]))
 
 from MA.backend_utils import send_completion_signal
+
+# --- 로깅 설정 ---
+logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+logger = logging.getLogger(__name__)
+# 디버그 레벨 로깅을 원할 경우 아래 주석 해제
+# logger.setLevel(logging.DEBUG)
+
 
 # --- Configuration ---
 STORAGE_BASE_PATH = Path(os.getenv("MAMIA_STORAGE_PATH", Path(__file__).resolve().parents[1] / "storage"))
@@ -37,12 +45,15 @@ async def ingest_event(
     thumbnail_image: UploadFile = File(..., description="원본 썸네일 이미지 파일"),
     clip_video: UploadFile = File(..., description="클립 비디오 파일"),
     meta_json: str = Form(..., description="JSON 형식의 메타데이터"),
-    auth_key: str = Header(None, description="SHA-256 Auth Key"),
+    auth_key: str = Header(..., description="SHA-256 Auth Key"),
     r: redis.Redis = Depends(get_redis),
 ):
     """
     Edge CCTV로부터 이미지, 비디오, 메타데이터를 수신하여 처리하는 엔드포인트.
     """
+    if not auth_key:
+        raise HTTPException(status_code=401, detail="Auth Key is required")
+
     try:
         meta = json.loads(meta_json)
         # 필수 메타데이터 검증
@@ -52,25 +63,15 @@ async def ingest_event(
     except json.JSONDecodeError:
         raise HTTPException(status_code=400, detail="Invalid JSON format for metadata.")
 
-    search_id = meta["search_id"]
-    cctv_id = meta["cctv_id"]
-
-    # [NEW] 'complete' 신호 처리
-    if meta.get('complete') is True:
-        background_tasks.add_task(send_completion_signal, search_id=search_id, cctv_id=cctv_id)
-        # 완료 신호만 보내고, 해당 이벤트는 큐에 넣지 않고 종료.
-        return {"status": "completion signal accepted"}
-
     # --- 1. 파일 저장 경로 및 이름 설정 ---
+    cctv_id = meta["cctv_id"]
     event_id = meta["event_id"]
-    priority = meta["priority"]
-    pk = f"{cctv_id}_{event_id}"
+    priority = int(meta["priority"])
+    pk = f"{cctv_id}_{event_id}" # This is the event_uid
     
     date_str = datetime.now().strftime("%Y-%m-%d")
     save_dir = STORAGE_BASE_PATH / date_str / str(priority)
     
-    # aiofiles는 비동기 mkdir를 직접 지원하지 않으므로, 동기 함수를 executor에서 실행
-    # FastAPI의 의존성 주입 시스템이 스레드 풀에서 동기 함수를 실행해줌
     loop = asyncio.get_running_loop()
     await loop.run_in_executor(None, lambda: save_dir.mkdir(parents=True, exist_ok=True))
     
@@ -86,48 +87,74 @@ async def ingest_event(
                 content = await file.read()
                 await f.write(content)
 
-        # 두 파일 저장을 동시에 실행
         await asyncio.gather(
             save_file(thumbnail_image, img_save_path),
             save_file(clip_video, vid_save_path)
         )
+        logger.info(f"[Ingest:{pk}] Files saved successfully. Image: {img_save_path}, Video: {vid_save_path}")
+
     except Exception as e:
+        logger.error(f"[Ingest:{pk}] File saving failed: {e}")
         raise HTTPException(status_code=500, detail=f"File saving failed: {e}")
     finally:
         await thumbnail_image.close()
         await clip_video.close()
 
-    # --- 3. Redis Stream 작업 추가 (XADD) ---
-    stream_key = "stream:event:realtime" if priority == 1 else "stream:event:past"
-    stream_message = {
-        "pk": pk,
-        "search_id": search_id,
-        "auth_key": auth_key,
+    # --- 3. Redis에 이벤트 데이터 저장 (Hash) ---
+    event_key = f"event:{pk}"
+    event_data = {
+        "event_uid": pk,
+        "search_id": meta["search_id"],
+        "cctv_id": cctv_id,
+        "event_id": event_id,
         "raw_text": meta["raw_text"],
+        "priority": str(priority),
+        "bbox": json.dumps(meta["bbox"]),
         "img_path": str(img_save_path),
         "vid_path": str(vid_save_path),
-        "bbox": json.dumps(meta["bbox"]),
-        "priority": str(priority),
+        "complete": "1" if meta.get("complete") is True else "0",
     }
     
-    # [NEW] Optional 필드 추가
     optional_fields = ["edge_score", "clip_start_time", "clip_end_time", "duration_sec"]
     for field in optional_fields:
         if meta.get(field) is not None:
-            stream_message[field] = meta[field]
-    
+            event_data[field] = meta[field]
+
     try:
-        await r.xadd(stream_key, stream_message)
+        await r.hset(event_key, mapping=event_data)
+        await r.expire(event_key, int(os.getenv("EVENT_PROCESSING_TTL_SEC", 3600)))
+        logger.debug(f"[Ingest:{pk}] Event data saved to Redis Hash '{event_key}':\n{json.dumps(event_data, indent=2)}")
+
     except Exception as e:
-        # Redis 작업 실패 시 저장했던 파일 롤백 (삭제)
-        print(f"   ❌ Failed to add event to Redis Stream. Rolling back file save for {pk}. Error: {e}")
+        logger.error(f"[Ingest:{pk}] Failed to save event data to Redis Hash. Error: {e}")
         try:
             os.remove(img_save_path)
             os.remove(vid_save_path)
         except OSError as E:
-            print(f"   ⚠️ Rollback failed for {pk}. Error: {E}")
-        # 클라이언트에게 최종 실패를 알림
-        raise HTTPException(status_code=500, detail="Failed to queue event after saving files.")
+            logger.warning(f"[Ingest:{pk}] Rollback of files failed. Error: {E}")
+        raise HTTPException(status_code=500, detail="Failed to save event data after saving files.")
+
+
+    # --- 4. Redis Stream 작업 추가 (XADD) ---
+    stream_key = "stream:event:realtime" if priority == 1 else "stream:event:past"
+    stream_message = {
+        "event_uid": pk,
+        "auth_key": auth_key,
+        "search_id": meta["search_id"],
+    }
+    
+    try:
+        await r.xadd(stream_key, stream_message)
+        logger.info(f"[Ingest:{pk}] Message pushed to Redis Stream '{stream_key}': {stream_message}")
+    except Exception as e:
+        logger.error(f"[Ingest:{pk}] Failed to add event to Redis Stream. Rolling back. Error: {e}")
+        try:
+            os.remove(img_save_path)
+            os.remove(vid_save_path)
+            await r.delete(event_key)
+        except OSError as E:
+            logger.warning(f"[Ingest:{pk}] Rollback of files and Redis Hash failed. Error: {E}")
+        raise HTTPException(status_code=500, detail="Failed to queue event after saving data.")
 
     return {"status": "accepted", "pk": pk}
 
@@ -142,9 +169,9 @@ async def startup_event():
     # 앱 시작 시 Redis 연결 확인
     try:
         await redis_client.ping()
-        print("Successfully connected to Redis.")
+        logger.info("Successfully connected to Redis.")
     except Exception as e:
-        print(f"Could not connect to Redis: {e}")
+        logger.error(f"Could not connect to Redis: {e}")
 
 
 @app.on_event("shutdown")
@@ -157,4 +184,5 @@ if __name__ == "__main__":
     import uvicorn
     # uvicorn MA.ingest_api:app --host 0.0.0.0 --port 8001 --reload
     uvicorn.run(app, host="0.0.0.0", port=8001)
+
 
