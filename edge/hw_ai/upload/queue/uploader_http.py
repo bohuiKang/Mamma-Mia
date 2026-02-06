@@ -6,7 +6,7 @@ import json
 import time
 import requests
 
-from edge.hw_ai.upload.queue.types import UploadResult
+from .uploader_mock import UploadResult
 from edge.hw_ai.upload.queue.io import UploadQueuePaths
 
 # ✅ import 경로 통일 (기존: hw_ai.clip.clip_writer)
