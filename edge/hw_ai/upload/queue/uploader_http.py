@@ -10,7 +10,10 @@ from edge.hw_ai.upload.queue.types import UploadResult
 from edge.hw_ai.upload.queue.io import UploadQueuePaths
 
 # ✅ import 경로 통일 (기존: hw_ai.clip.clip_writer)
-from edge.hw_ai.clip.clip_writer import normalize_meta_for_central
+try:
+    from edge.hw_ai.clip.clip_writer import normalize_meta_for_central
+except Exception:  # fallback for FL/alt PYTHONPATH
+    from hw_ai.clip.clip_writer import normalize_meta_for_central
 
 
 class HttpUploader:
