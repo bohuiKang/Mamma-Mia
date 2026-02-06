@@ -96,22 +96,27 @@
 
   /* 커스텀 스크롤바 스타일링 */
   .custom-scrollbar::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
+    width: 8px;
+    /* 조금 더 잘 보이도록 너비 증가 */
+    height: 8px;
   }
 
   .custom-scrollbar::-webkit-scrollbar-track {
-    background: transparent;
+    background: rgba(0, 0, 0, 0.2);
   }
 
-  .custom-scrollbar::-webkit-scrollbar-thumb {
-    background: oklch(0.45 0.01 250);
+  /* 선택자 우선순위를 높여 !important 없이 적용 (유지보수성 향상) */
+  .dark .custom-scrollbar::-webkit-scrollbar-thumb {
+    background-color: oklch(0.35 0.06 260);
+    /* 명확한 다크 네이비 */
     border-radius: 10px;
+    border: 2px solid transparent;
+    background-clip: padding-box;
     transition: background 0.2s ease;
   }
 
-  .custom-scrollbar::-webkit-scrollbar-thumb:hover {
-    background: oklch(0.55 0.01 250);
+  .dark .custom-scrollbar::-webkit-scrollbar-thumb:hover {
+    background-color: oklch(0.45 0.08 260);
   }
 
   /* 사이드바 가시성을 위한 Radix UI ScrollArea Thumb 스타일 개선 (!important 제거) */
@@ -130,8 +135,8 @@
   }
 
   /* 파이어폭스 브라우저 지원 */
-  .custom-scrollbar {
+  .dark .custom-scrollbar {
     scrollbar-width: thin;
-    scrollbar-color: oklch(0.6 0.01 250) transparent;
+    scrollbar-color: oklch(0.35 0.06 260) transparent;
   }
 }

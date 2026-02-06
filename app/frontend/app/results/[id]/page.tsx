@@ -38,7 +38,7 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
     } = useSearchStore();
 
     const [mounted, setMounted] = useState(false);
-    const [sortBy, setSortBy] = useState<'time' | 'similarity_high' | 'similarity_low'>('time');
+    const [sortBy, setSortBy] = useState<'latest' | 'oldest' | 'accuracy'>('latest');
     const [selectedCandidate, setSelectedCandidate] = useState<Candidate | null>(null);
     const [popupType, setPopupType] = useState<'realtime' | 'past' | null>(null);
 
@@ -133,9 +133,18 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
 
     const sortCandidates = (candidates: Candidate[]) => {
         const sorted = [...candidates];
-        if (sortBy === 'time') return sorted.sort((a, b) => new Date(b.timestampIso).getTime() - new Date(a.timestampIso).getTime());
-        if (sortBy === 'similarity_high') return sorted.sort((a, b) => b.similarity - a.similarity);
-        return sorted.sort((a, b) => a.similarity - b.similarity);
+        if (sortBy === 'latest') {
+            // 최신순: 최신 영상이 왼쪽(첫 번째)에 오도록 오름차순 정렬
+            return sorted.sort((a, b) => (a.timestampIso || "").localeCompare(b.timestampIso || ""));
+        }
+        if (sortBy === 'oldest') {
+            // 과거순: 과거 영상이 왼쪽(첫 번째)에 오도록 내림차순 정렬
+            return sorted.sort((a, b) => (b.timestampIso || "").localeCompare(a.timestampIso || ""));
+        }
+        if (sortBy === 'accuracy') {
+            return sorted.sort((a, b) => b.similarity - a.similarity);
+        }
+        return sorted;
     };
 
     const handleOpenPopup = (candidate: Candidate, type: 'realtime' | 'past') => {
@@ -184,17 +193,23 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
                             <p className="text-[10px] font-bold text-slate-500 uppercase tracking-widest leading-none mb-1">Status</p>
                             <p className="text-sm font-black text-white">{isExploring ? '탐색 진행 중' : '탐색 완료'}</p>
                         </div>
-                        {isExploring && (
-                            <Button
-                                variant="destructive"
-                                size="sm"
-                                className="h-10 px-6 font-black bg-red-500 hover:bg-red-400 shadow-xl shadow-red-500/20 rounded-xl animate-pulse"
-                                onClick={async () => { await stopSearch(id); router.push('/'); }}
-                            >
-                                <StopCircle className="w-4 h-4 mr-2" />
-                                탐색 중지
-                            </Button>
-                        )}
+                        <Button
+                            size="sm"
+                            className={cn(
+                                "h-10 px-6 font-black !bg-[#FF0000] hover:!bg-[#FF3333] text-white border-none rounded-xl transition-all duration-200 hover:scale-105 active:scale-95 shadow-lg",
+                                isExploring && "animate-pulse"
+                            )}
+                            title={isExploring ? "진행 중인 탐색을 중단하고 홈으로 돌아갑니다." : "탐색 결과 확인을 마치고 홈으로 돌아갑니다."}
+                            onClick={async () => {
+                                if (isExploring) {
+                                    await stopSearch(id);
+                                }
+                                router.push('/');
+                            }}
+                        >
+                            <StopCircle className="w-4 h-4 mr-2" />
+                            {isExploring ? "탐색 중지" : "탐색 종료"}
+                        </Button>
                     </div>
                 </div>
             </header>
@@ -242,18 +257,26 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
                                 <Button
                                     variant="ghost"
                                     size="sm"
-                                    onClick={() => setSortBy('time')}
-                                    className={cn("h-9 px-4 text-[10px] font-black uppercase tracking-widest rounded-lg", sortBy === 'time' && "bg-slate-800 text-white shadow-lg")}
+                                    onClick={() => setSortBy('latest')}
+                                    className={cn("h-9 px-4 text-[10px] font-black uppercase tracking-widest rounded-lg", sortBy === 'latest' && "bg-slate-800 text-white shadow-lg")}
                                 >
-                                    Latest
+                                    최신순
                                 </Button>
                                 <Button
                                     variant="ghost"
                                     size="sm"
-                                    onClick={() => setSortBy('similarity_high')}
-                                    className={cn("h-9 px-4 text-[10px] font-black uppercase tracking-widest rounded-lg", sortBy === 'similarity_high' && "bg-slate-800 text-white shadow-lg")}
+                                    onClick={() => setSortBy('oldest')}
+                                    className={cn("h-9 px-4 text-[10px] font-black uppercase tracking-widest rounded-lg", sortBy === 'oldest' && "bg-slate-800 text-white shadow-lg")}
                                 >
-                                    Best Match
+                                    과거순
+                                </Button>
+                                <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => setSortBy('accuracy')}
+                                    className={cn("h-9 px-4 text-[10px] font-black uppercase tracking-widest rounded-lg", sortBy === 'accuracy' && "bg-slate-800 text-white shadow-lg")}
+                                >
+                                    정확도순
                                 </Button>
                             </div>
                         </div>

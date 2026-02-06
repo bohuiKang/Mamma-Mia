@@ -157,7 +157,7 @@ export function CandidatePopup({
           }
         }}
         className={cn(
-          "p-0 bg-slate-950 border-white/10 rounded-[32px] transition-all duration-500 ease-in-out border-none !max-w-none overflow-y-auto custom-scrollbar",
+          "p-0 bg-slate-950 border-white/10 rounded-[32px] transition-all duration-500 ease-in-out border-none !max-w-none flex flex-col",
           isExpanded ? "w-[98vw] h-[98vh]" : "w-[90vw] h-[90vh]"
         )}
       >
@@ -165,7 +165,7 @@ export function CandidatePopup({
           <DialogTitle>후보 상세 정보</DialogTitle>
         </DialogHeader>
 
-        <div className="flex h-full w-full flex-row">
+        <div className="flex flex-1 min-h-0 w-full flex-row overflow-hidden">
           {/* 닫기/축소 다이내믹 버튼: 확장 시에는 축소 기능을 수행 */}
           <Button
             variant="ghost"
@@ -176,182 +176,186 @@ export function CandidatePopup({
             <X className="w-5 h-5 transition-transform duration-300" style={{ transform: isExpanded ? 'rotate(180deg)' : 'none' }} />
           </Button>
 
-          {/* 왼쪽 정보 섹션 (메타데이터 및 지도) */}
           <div className={cn(
-            "border-white/5 bg-slate-900/50 flex flex-col shrink-0 w-[360px] border-r p-8 transition-all duration-300",
+            "border-white/5 bg-slate-900 shrink-0 w-[360px] h-full border-r transition-all duration-300 flex flex-col relative",
             isExpanded ? "bg-slate-900/80 backdrop-blur-md" : ""
           )}>
-            <div className="mb-6">
-              <div>
-                <h3 className="text-xl font-bold text-white mb-1">
-                  {displayedCandidate.cameraName}
-                </h3>
-                <p className="text-sm text-slate-400 font-mono">
-                  {displayedCandidate.cameraId}
-                </p>
-                {isExpanded && (
-                  <p className="text-xs text-slate-500 mt-2">
-                    유사도: <span className="text-orange-500 font-bold">{(displayedCandidate.similarity * 100).toFixed(1)}%</span>
-                  </p>
-                )}
-              </div>
-            </div>
-
-            {/* 멀티 마커 미니맵 영역 */}
-            <div className="mb-6">
-              <p className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-3">
-                카메라 위치
-              </p>
-              <div className="relative bg-slate-950 rounded-[24px] border border-white/5 shadow-inner group/map aspect-square">
-                <img
-                  src="/map-background.png"
-                  alt="Map"
-                  className="absolute inset-0 w-full h-full object-cover opacity-40 grayscale-[0.5] group-hover/map:opacity-60 transition-opacity"
-                />
-                <div
-                  className="absolute inset-0 opacity-10 pointer-events-none"
-                  style={{
-                    backgroundImage: `
-                      linear-gradient(rgba(249, 115, 22, 0.2) 1px, transparent 1px),
-                      linear-gradient(90deg, rgba(249, 115, 22, 0.2) 1px, transparent 1px)
-                    `,
-                    backgroundSize: "20px 20px",
-                  }}
-                />
-
-                {/* 동선 내 모든 CCTV 마커 렌더링 */}
-                {markers.map((m: any) => {
-                  const isRootCctv = m.id === rootCandidate.cameraId; // 원본 후보 카메라 여부
-                  const isCurrentCctv = m.id === displayedCandidate.cameraId; // 현재 선택된 카메라 여부
-
-                  return (
-                    <div
-                      key={m.id}
-                      className={cn(
-                        "absolute -translate-x-1/2 -translate-y-full transition-all duration-500 z-10",
-                        isCurrentCctv ? "z-20 scale-110" : "opacity-60 grayscale-[0.3]"
-                      )}
-                      style={{
-                        left: `${m.x_pos}%`,
-                        top: `${m.y_pos}%`
-                      }}
-                    >
-                      <div className="relative">
-                        {/* 현재 선택된 위치 강조 효과 (Ping) */}
-                        {isCurrentCctv && (
-                          <div className={cn(
-                            "absolute inset-0 rounded-full animate-ping scale-150 transition-colors",
-                            isRootCctv ? "bg-orange-500/30" : "bg-primary/30"
-                          )} />
-                        )}
-
-                        {/* 마커 모양 (SVG): viewBox 확장형으로 잘림 방지 */}
-                        <svg viewBox="-8 -8 40 48" className={cn(
-                          "w-10 h-12 -ml-2 -mt-2 drop-shadow-lg transition-colors duration-300 overflow-visible",
-                          isCurrentCctv ? "drop-shadow-[0_0_15px_rgba(249,115,22,0.6)]" : ""
-                        )}>
-                          <path
-                            d="M12 0C5.4 0 0 5.4 0 12c0 9 12 20 12 20s12-11 12-20c0-6.6-5.4-12-12-12z"
-                            fill={isRootCctv ? "#f97316" : (isCurrentCctv ? "#5A6CFF" : "#475569")}
-                            stroke="#fff"
-                            strokeWidth="1.5"
-                          />
-                          <circle cx="12" cy="11" r="5" fill="#1a1e24" />
-                          <circle
-                            cx="12"
-                            cy="11"
-                            r="3"
-                            fill={m.status === "online" ? "#22c55e" : "#ef4444"}
-                          />
-                        </svg>
-
-                        {/* 마커 아래 카메라 이름 라벨 (확장 모드 아닐 때만 노출) */}
-                        {isCurrentCctv && !isExpanded && (
-                          <div className="absolute top-full left-1/2 -translate-x-1/2 mt-1 whitespace-nowrap px-1.5 py-0.5 bg-slate-900/90 rounded text-[8px] font-bold text-white border border-white/10">
-                            {m.label}
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* 원본 후보군일 때만 접어서 보여주는 상세 정보 영역 */}
-            <div className="flex-1 overflow-y-auto custom-scrollbar pr-2">
-              <div
-                className={cn(
-                  "group/fold cursor-pointer flex items-center justify-between py-2 px-1 mb-2 rounded-lg hover:bg-white/5 transition-colors",
-                  displayedCandidate.id !== rootCandidate.id && "pointer-events-none"
-                )}
-                onClick={() => displayedCandidate.id === rootCandidate.id && setIsInfoFolded(!isInfoFolded)}
-              >
-                <p className="text-xs font-bold text-slate-500 uppercase tracking-widest">
-                  {displayedCandidate.id === rootCandidate.id ? "기본 정보" : "CCTV 정보"}
-                </p>
-                {displayedCandidate.id === rootCandidate.id && (
-                  <div className="text-slate-500">
-                    {isInfoFolded ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
-                  </div>
-                )}
-              </div>
-
-              <div className={cn(
-                "space-y-1 transition-all duration-300 overflow-hidden",
-                displayedCandidate.id === rootCandidate.id && isInfoFolded ? "max-h-0 opacity-0" : "max-h-[500px] opacity-100"
-              )}>
-                <div className="flex items-center justify-between text-sm py-3 border-b border-white/5">
-                  <span className="text-slate-500 font-medium">탐지 시각</span>
-                  <span className="text-slate-200 font-mono">
-                    {new Date(displayedCandidate.timestampIso).toLocaleString("ko-KR")}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between text-sm py-3 border-b border-white/5">
-                  <span className="text-slate-500 font-medium">운영 상태</span>
-                  <span
-                    className={cn(
-                      "flex items-center gap-1.5 font-bold",
-                      camera?.status === "online"
-                        ? "text-emerald-400"
-                        : "text-rose-400"
+            {/* 스크롤 가능한 상단 콘텐츠 영역 */}
+            <div className="flex-1 overflow-y-auto custom-scrollbar">
+              <div className="p-8 pb-6">
+                <div className="mb-6">
+                  <div>
+                    <h3 className="text-xl font-bold text-white mb-1">
+                      {displayedCandidate.cameraName}
+                    </h3>
+                    <p className="text-sm text-slate-400 font-mono">
+                      {displayedCandidate.cameraId}
+                    </p>
+                    {isExpanded && (
+                      <p className="text-xs text-slate-500 mt-2">
+                        유사도: <span className="text-orange-500 font-bold">{(displayedCandidate.similarity * 100).toFixed(1)}%</span>
+                      </p>
                     )}
-                  >
-                    <span className="w-2 h-2 rounded-full bg-current animate-pulse" />
-                    {camera?.status === "online" ? "운영 중" : "점검 중"}
-                  </span>
-                </div>
-                {/* 과거 데이터일 때만 유사도 수치 표시 */}
-                {type === "past" && (
-                  <div className="flex items-center justify-between text-sm py-3 border-b border-white/5">
-                    <span className="text-slate-500 font-medium">유사도</span>
-                    <span
-                      className={cn(
-                        "font-medium",
-                        displayedCandidate.similarity >= 0.8
-                          ? "text-success"
-                          : displayedCandidate.similarity >= 0.6
-                            ? "text-warning"
-                            : "text-muted-foreground"
-                      )}
-                    >
-                      {(displayedCandidate.similarity * 100).toFixed(1)}%
-                    </span>
                   </div>
-                )}
-                <div className="flex items-center justify-between text-sm py-3 border-b border-white/5">
-                  <span className="text-slate-500 font-medium">좌표</span>
-                  <span className="text-slate-200 font-mono text-xs">
-                    {camera && camera.x_pos !== undefined && camera.y_pos !== undefined
-                      ? `${camera.x_pos.toFixed(1)}%, ${camera.y_pos.toFixed(1)}%`
-                      : "N/A"}
-                  </span>
+                </div>
+
+                {/* 멀티 마커 미니맵 영역 */}
+                <div className="mb-6">
+                  <p className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-3">
+                    카메라 위치
+                  </p>
+                  <div className="relative bg-slate-950 rounded-[24px] border border-white/5 shadow-inner group/map aspect-square">
+                    <img
+                      src="/map-background.png"
+                      alt="Map"
+                      className="absolute inset-0 w-full h-full object-cover opacity-40 grayscale-[0.5] group-hover/map:opacity-60 transition-opacity"
+                    />
+                    <div
+                      className="absolute inset-0 opacity-10 pointer-events-none"
+                      style={{
+                        backgroundImage: `
+                        linear-gradient(rgba(249, 115, 22, 0.2) 1px, transparent 1px),
+                        linear-gradient(90deg, rgba(249, 115, 22, 0.2) 1px, transparent 1px)
+                      `,
+                        backgroundSize: "20px 20px",
+                      }}
+                    />
+
+                    {/* 동선 내 모든 CCTV 마커 렌더링 */}
+                    {markers.map((m: any) => {
+                      const isRootCctv = m.id === rootCandidate.cameraId; // 원본 후보 카메라 여부
+                      const isCurrentCctv = m.id === displayedCandidate.cameraId; // 현재 선택된 카메라 여부
+
+                      return (
+                        <div
+                          key={m.id}
+                          className={cn(
+                            "absolute -translate-x-1/2 -translate-y-full transition-all duration-500 z-10",
+                            isCurrentCctv ? "z-20 scale-110" : "opacity-60 grayscale-[0.3]"
+                          )}
+                          style={{
+                            left: `${m.x_pos}%`,
+                            top: `${m.y_pos}%`
+                          }}
+                        >
+                          <div className="relative">
+                            {/* 현재 선택된 위치 강조 효과 (Ping) */}
+                            {isCurrentCctv && (
+                              <div className={cn(
+                                "absolute inset-0 rounded-full animate-ping scale-150 transition-colors",
+                                isRootCctv ? "bg-orange-500/30" : "bg-primary/30"
+                              )} />
+                            )}
+
+                            {/* 마커 모양 (SVG): viewBox 확장형으로 잘림 방지 */}
+                            <svg viewBox="-8 -8 40 48" className={cn(
+                              "w-10 h-12 -ml-2 -mt-2 drop-shadow-lg transition-colors duration-300 overflow-visible",
+                              isCurrentCctv ? "drop-shadow-[0_0_15px_rgba(249,115,22,0.6)]" : ""
+                            )}>
+                              <path
+                                d="M12 0C5.4 0 0 5.4 0 12c0 9 12 20 12 20s12-11 12-20c0-6.6-5.4-12-12-12z"
+                                fill={isRootCctv ? "#f97316" : (isCurrentCctv ? "#5A6CFF" : "#475569")}
+                                stroke="#fff"
+                                strokeWidth="1.5"
+                              />
+                              <circle cx="12" cy="11" r="5" fill="#1a1e24" />
+                              <circle
+                                cx="12"
+                                cy="11"
+                                r="3"
+                                fill={m.status === "online" ? "#22c55e" : "#ef4444"}
+                              />
+                            </svg>
+
+                            {/* 마커 아래 카메라 이름 라벨 (확장 모드 아닐 때만 노출) */}
+                            {isCurrentCctv && !isExpanded && (
+                              <div className="absolute top-full left-1/2 -translate-x-1/2 mt-1 whitespace-nowrap px-1.5 py-0.5 bg-slate-900/90 rounded text-[8px] font-bold text-white border border-white/10">
+                                {m.label}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 원본 후보군일 때만 접어서 보여주는 상세 정보 영역 */}
+                <div className="mb-6">
+                  <div
+                    className={cn(
+                      "group/fold cursor-pointer flex items-center justify-between py-2 px-1 mb-2 rounded-lg hover:bg-white/5 transition-colors",
+                      displayedCandidate.id !== rootCandidate.id && "pointer-events-none"
+                    )}
+                    onClick={() => displayedCandidate.id === rootCandidate.id && setIsInfoFolded(!isInfoFolded)}
+                  >
+                    <p className="text-xs font-bold text-slate-500 uppercase tracking-widest">
+                      {displayedCandidate.id === rootCandidate.id ? "기본 정보" : "CCTV 정보"}
+                    </p>
+                    {displayedCandidate.id === rootCandidate.id && (
+                      <div className="text-slate-500">
+                        {isInfoFolded ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className={cn(
+                    "space-y-1 transition-all duration-300 overflow-hidden",
+                    displayedCandidate.id === rootCandidate.id && isInfoFolded ? "max-h-0 opacity-0" : "max-h-[500px] opacity-100"
+                  )}>
+                    <div className="flex items-center justify-between text-sm py-3 border-b border-white/5">
+                      <span className="text-slate-500 font-medium">탐지 시각</span>
+                      <span className="text-slate-200 font-mono">
+                        {new Date(displayedCandidate.timestampIso).toLocaleString("ko-KR")}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between text-sm py-3 border-b border-white/5">
+                      <span className="text-slate-500 font-medium">운영 상태</span>
+                      <span
+                        className={cn(
+                          "flex items-center gap-1.5 font-bold",
+                          camera?.status === "online"
+                            ? "text-emerald-400"
+                            : "text-rose-400"
+                        )}
+                      >
+                        <span className="w-2 h-2 rounded-full bg-current animate-pulse" />
+                        {camera?.status === "online" ? "운영 중" : "점검 중"}
+                      </span>
+                    </div>
+                    {/* 과거 데이터일 때만 유사도 수치 표시 */}
+                    {type === "past" && (
+                      <div className="flex items-center justify-between text-sm py-3 border-b border-white/5">
+                        <span className="text-slate-500 font-medium">유사도</span>
+                        <span
+                          className={cn(
+                            "font-medium",
+                            displayedCandidate.similarity >= 0.8
+                              ? "text-success"
+                              : displayedCandidate.similarity >= 0.6
+                                ? "text-warning"
+                                : "text-muted-foreground"
+                          )}
+                        >
+                          {(displayedCandidate.similarity * 100).toFixed(1)}%
+                        </span>
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between text-sm py-3 border-b border-white/5">
+                      <span className="text-slate-500 font-medium">좌표</span>
+                      <span className="text-slate-200 font-mono text-xs">
+                        {camera && camera.x_pos !== undefined && camera.y_pos !== undefined
+                          ? `${camera.x_pos.toFixed(1)}%, ${camera.y_pos.toFixed(1)}%`
+                          : "N/A"}
+                      </span>
+                    </div>
+                  </div>
                 </div>
               </div>
             </div>
 
-            {/* 확인요청 (공유) 섹션 */}
-            <div className="mt-8 pt-6 border-t border-white/5">
+            {/* 고정된 하단 확인요청 (공유) 섹션 */}
+            <div className="sticky bottom-0 shrink-0 p-8 pt-6 border-t border-white/10 bg-slate-900/95 backdrop-blur-sm z-20">
               <Button
                 onClick={() => setIsShareOpen(true)}
                 className="w-full h-14 bg-sky-500 hover:bg-sky-400 text-white font-black rounded-2xl shadow-lg shadow-sky-500/20 transition-all active:scale-[0.98] group flex items-center justify-center gap-2"
@@ -492,8 +496,8 @@ export function CandidatePopup({
 
           {/* 과거 후보인 경우에만 유사도 결과 섹션(오른쪽 사이드바) 노출 */}
           {!isExpanded && type === "past" && (
-            <div className="w-[320px] bg-slate-900 border-l border-white/5 flex flex-col">
-              <div className="p-6 border-b border-white/5">
+            <div className="w-[320px] bg-slate-900 border-l border-white/5 flex flex-col h-full relative">
+              <div className="p-6 border-b border-white/10 bg-slate-900/95 backdrop-blur-sm z-10">
                 <h3 className="text-sm font-bold text-white uppercase tracking-widest flex items-center gap-2">
                   <Search className="w-4 h-4 text-orange-500" />
                   유사 객체 탐색 결과
