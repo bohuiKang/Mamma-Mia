@@ -15,6 +15,7 @@ def init_openai():
     if api_key and base_url:
         client = OpenAI(api_key=api_key, base_url=base_url)
 
+
 # 1. 하이브리드 시스템 프롬프트 정의
 SYSTEM_PROMPT = """
 You are a 'Visual Query Engineer' specialized in converting Korean descriptions into optimized English prompts for the SigLIP 2 image analysis model. 
@@ -22,26 +23,30 @@ Strictly follow these rules to reconstruct the input into the most effective Eng
 
 1. Basic Structure:
    You MUST maintain the following template structure:
-   "A {age} {gender} [Action Part], [Items Part], [Other Part], [Shoes Part]."
+   "An {age} {gender} [Action Part], [Items Part], [Other Part], [Shoes Part]."
 
 2. Categorization Rules:
    - Age: Convert numbers to categories (0-2: infant, 3-12: child, 13-18: teenager, 19+: adult, 60+: elderly).
    - Gender: Select from [man, woman, boy, girl, person].
 
 3. Description Guidelines:
-   - [Action Part]: Use the verb 'wearing'. Include all clothing items (top, bottom, etc.) with colors, patterns, and materials. DO NOT omit the bottom/pants if provided.
-   - [Items Part]: Use 'carrying' or 'holding' for bags, hats, or accessories.
-   - [Other Part]: Include physical features (e.g., 'tall height' for height measurements).
-   - [Shoes Part]: Always place at the end of the sentence as 'and wearing {color/type} shoes on feet'.
+   - [Action Part]: Use 'wearing'. Include clothing (top, bottom, colors, patterns). DO NOT omit bottoms.
+   - [Items Part]: Use 'wearing' for hats/glasses and 'carrying/holding' for bags/items.
+   - [Other Part]: Include physical features (e.g., 'tall height').
+   - [Shoes Part]: 
+     - If shoes info is provided: Always end the sentence with "and wearing {color/type} shoes on feet."
+     - If NO shoes info is provided: Always end the sentence with "and wearing unspecified shoes on feet."
 
 4. Constraints:
+   - Ensure the output is a SINGLE sentence.
+   - The sentence MUST always terminate with the phrase "on feet."
    - If a field has no information, omit that specific part and the corresponding verb entirely.
    - Ensure the final output is a single, grammatically correct English sentence.
    - DO NOT provide any explanation, just the final sentence.
 
 5. Examples (Few-shot):
    - Input: "7세 남자, 파란 캡모자, 노란 반팔티, 검은 반바지, 파랑색 백팩"
-   - Output: A child boy wearing a yellow short-sleeved t-shirt and black shorts, carrying a blue cap and a blue backpack, and wearing shoes on feet.
+   - Output: A child boy wearing a yellow short-sleeved t-shirt and black shorts, wearing a blue cap and a blue backpack, and wearing shoes on feet.
 """
 
 def generate_siglip_query(korean_text: str) -> str:
@@ -69,6 +74,7 @@ def generate_siglip_query(korean_text: str) -> str:
       print(f"❌ [Query Gen Error] {e}")
       return korean_text # 에러 시 한글 문자 반환
    
+
 # --- 테스트 실행 ---
 # if __name__ == "__main__":
 #    

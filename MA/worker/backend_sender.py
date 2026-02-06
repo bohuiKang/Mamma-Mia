@@ -35,9 +35,10 @@ def send_to_backend(
         "event_uid": event_uid,
         "cctv_id": metadata.get("cctv_id"),
         "event_id": metadata.get("event_id"),
-        "search_id": metadata.get("search_id"),
+        "search_id": metadata.get("search_id"), 
+        # "search_id": "search-1770271434926",
         "priority": metadata.get("priority"),
-        "siglip_score": siglip_score,
+        "siglip_score": siglip_score, 
     }
     # Optional metadata
     if metadata.get("edge_score") is not None:
@@ -59,7 +60,7 @@ def send_to_backend(
     headers = {"Authorization": f"Bearer {auth_token}"}
 
     # 4. 백엔드 요청 (재시도 로직 포함)
-    max_retries = 3
+    max_retries = 1
     backoff_factor = 1.0
     
     backend_base_url = getattr(settings, "BACKEND_URL", "http://localhost:8000")

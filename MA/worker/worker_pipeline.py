@@ -14,7 +14,7 @@ sys.path.append(str(Path(__file__).resolve().parents[1]))
 from MA.config import settings
 from MA.reid import ReIDExtractor
 from MA.query_generator import generate_siglip_query
-from .redis_client import rd
+from . import redis_client # Access redis_client.rd
 from .image_utils import crop_image_from_bytes
 from .backend_sender import send_to_backend
 from MA.backend_utils import send_completion_signal
@@ -53,7 +53,7 @@ async def process_one_event(
     try:
         # --- 1. Redis Hash에서 이벤트 데이터 조회 ---
         event_key = f"event:{event_uid}"
-        event_data = await rd.hgetall(event_key)
+        event_data = await redis_client.rd.hgetall(event_key)
 
         if not event_data:
             logger.error(f"[Task:{event_uid}] Event data not found in Redis Hash for key '{event_key}'. Discarding.")
@@ -64,7 +64,7 @@ async def process_one_event(
         # --- 2. 쿼리 생성 및 조회 ---
         raw_text = event_data.get("raw_text")
         search_key = f"search:{search_id}"
-        english_query = await rd.hget(search_key, "english_query")
+        english_query = await redis_client.rd.hget(search_key, "english_query")
         
         if not english_query and raw_text:
             logger.info(f"[Task:{event_uid}] Generating new query for search_id={search_id}")
@@ -72,8 +72,8 @@ async def process_one_event(
             english_query = await loop.run_in_executor(
                 None, generate_siglip_query, raw_text
             )
-            await rd.hset(search_key, "english_query", english_query)
-            await rd.expire(search_key, 86400)
+            await redis_client.rd.hset(search_key, "english_query", english_query)
+            await redis_client.rd.expire(search_key, 86400)
             logger.info(f"[Task:{event_uid}] Query cached for '{search_key}' with 24h TTL.")
 
         # --- 3. 데이터 준비 ---
@@ -147,7 +147,7 @@ async def process_one_event(
         
         # --- 8. 후속 처리 ---
         if send_result:
-            await rd.sadd("set:files:processed", str(img_path), str(vid_path))
+            await redis_client.rd.sadd("set:files:processed", str(img_path), str(vid_path))
             logger.info(f"[Task:{event_uid}] Marked files for deletion after successful send.")
             
             # 'complete' 플래그 확인 및 신호 전송
@@ -171,4 +171,3 @@ async def process_one_event(
     except Exception as e:
         logger.error(f"[Task:{event_uid}] Unhandled error processing event: {e}", exc_info=True)
         return False
-

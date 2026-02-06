@@ -1,19 +1,39 @@
-import redis
+import redis.asyncio as redis
 from MA.config import settings  # 설정 불러오기
 
-# ✅ 운영용 Redis 클라이언트(전역 싱글톤)
-# - rd: Stream/Hash(text) 조회/수정용 (decode_responses=True => str)
-# - rd_bin: 바이너리(GET, HSET bytes)용 (decode_responses=False => bytes)
-rd = redis.Redis(
-    host=getattr(settings, "REDIS_HOST", "localhost"),
-    port=int(getattr(settings, "REDIS_PORT", 6379)),
-    db=int(getattr(settings, "REDIS_DB", 0)),
-    decode_responses=True,
-)
+# Global async Redis clients
+rd = None
+rd_bin = None
 
-rd_bin = redis.Redis(
-    host=getattr(settings, "REDIS_HOST", "localhost"),
-    port=int(getattr(settings, "REDIS_PORT", 6379)),
-    db=int(getattr(settings, "REDIS_DB", 0)),
-    decode_responses=False,
-)
+async def init_redis_clients():
+    global rd, rd_bin
+    if rd is None: # Only initialize if not already
+        rd = redis.Redis(
+            host=getattr(settings, "REDIS_HOST", "localhost"),
+            port=int(getattr(settings, "REDIS_PORT", 6379)),
+            db=int(getattr(settings, "REDIS_DB", 0)),
+            decode_responses=True,
+        )
+        # Ensure connection is established
+        await rd.ping()
+        print("✅ [Redis] Async text client connected.")
+
+    if rd_bin is None: # Only initialize if not already
+        rd_bin = redis.Redis(
+            host=getattr(settings, "REDIS_HOST", "localhost"),
+            port=int(getattr(settings, "REDIS_PORT", 6379)),
+            db=int(getattr(settings, "REDIS_DB", 0)),
+            decode_responses=False,
+        )
+        # Ensure connection is established
+        await rd_bin.ping()
+        print("✅ [Redis] Async binary client connected.")
+
+async def close_redis_clients():
+    global rd, rd_bin
+    if rd:
+        await rd.close()
+        rd = None
+    if rd_bin:
+        await rd_bin.close()
+        rd_bin = None

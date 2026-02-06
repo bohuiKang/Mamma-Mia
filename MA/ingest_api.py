@@ -9,7 +9,7 @@ from typing import Dict, Any, List
 import aiofiles
 import aiofiles.os
 import redis.asyncio as redis
-from fastapi import FastAPI, APIRouter, UploadFile, File, Form, HTTPException, Depends, Header, BackgroundTasks
+from fastapi import FastAPI, APIRouter, UploadFile, File, Form, HTTPException, Depends, Header, BackgroundTasks, Request
 
 # 상대 경로 임포트를 위해 경로 추가
 import sys
@@ -42,17 +42,31 @@ async def get_redis():
 @router.post("/ingest", status_code=202)
 async def ingest_event(
     background_tasks: BackgroundTasks,
+    request: Request, # Added Request parameter
     thumbnail_image: UploadFile = File(..., description="원본 썸네일 이미지 파일"),
     clip_video: UploadFile = File(..., description="클립 비디오 파일"),
     meta_json: str = Form(..., description="JSON 형식의 메타데이터"),
-    auth_key: str = Header(..., description="SHA-256 Auth Key"),
+    authorization: str = Header(..., description="Authorization Bearer Token"),
     r: redis.Redis = Depends(get_redis),
 ):
     """
     Edge CCTV로부터 이미지, 비디오, 메타데이터를 수신하여 처리하는 엔드포인트.
     """
-    if not auth_key:
-        raise HTTPException(status_code=401, detail="Auth Key is required")
+    logger.warning("--- Ingest API Request Received ---")
+    logger.warning(f"Headers: {request.headers}")
+    # body needs to be read asynchronously and can only be read once
+    try:
+        body = await request.body()
+        logger.warning(f"Raw Body (truncated): {body[:500]}...") # Truncate for logging
+    except Exception as e:
+        logger.warning(f"Could not read request body: {e}")
+    logger.warning("---------------------------------")
+
+
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Valid Authorization Bearer Token is required")
+    
+    token = authorization.split("Bearer ")[1]
 
     try:
         meta = json.loads(meta_json)
@@ -63,6 +77,8 @@ async def ingest_event(
     except json.JSONDecodeError:
         raise HTTPException(status_code=400, detail="Invalid JSON format for metadata.")
 
+    logger.warning(f"[Ingest] Received meta: {meta_json}")
+
     # --- 1. 파일 저장 경로 및 이름 설정 ---
     cctv_id = meta["cctv_id"]
     event_id = meta["event_id"]
@@ -72,13 +88,18 @@ async def ingest_event(
     date_str = datetime.now().strftime("%Y-%m-%d")
     save_dir = STORAGE_BASE_PATH / date_str / str(priority)
     
+    logger.warning(f"[Ingest:{pk}] Attempting to create directory: {save_dir}")
     loop = asyncio.get_running_loop()
     await loop.run_in_executor(None, lambda: save_dir.mkdir(parents=True, exist_ok=True))
+    logger.warning(f"[Ingest:{pk}] Directory creation successful (or already exists).")
     
     img_extension = Path(thumbnail_image.filename).suffix
     vid_extension = Path(clip_video.filename).suffix
     img_save_path = save_dir / f"{pk}{img_extension}"
     vid_save_path = save_dir / f"{pk}{vid_extension}"
+
+    logger.warning(f"[Ingest:{pk}] Image save path: {img_save_path}")
+    logger.warning(f"[Ingest:{pk}] Video save path: {vid_save_path}")
 
     # --- 2. 비동기 파일 저장 ---
     try:
@@ -91,7 +112,7 @@ async def ingest_event(
             save_file(thumbnail_image, img_save_path),
             save_file(clip_video, vid_save_path)
         )
-        logger.info(f"[Ingest:{pk}] Files saved successfully. Image: {img_save_path}, Video: {vid_save_path}")
+        logger.warning(f"[Ingest:{pk}] Files saved successfully. Image: {img_save_path}, Video: {vid_save_path}")
 
     except Exception as e:
         logger.error(f"[Ingest:{pk}] File saving failed: {e}")
@@ -139,7 +160,7 @@ async def ingest_event(
     stream_key = "stream:event:realtime" if priority == 1 else "stream:event:past"
     stream_message = {
         "event_uid": pk,
-        "auth_key": auth_key,
+        "auth_key": token,
         "search_id": meta["search_id"],
     }
     

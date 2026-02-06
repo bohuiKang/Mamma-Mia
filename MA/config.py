@@ -8,7 +8,7 @@ load_dotenv()
 
 # PROJECT_ROOT를 현재 config.py 파일 기준으로 정의
 # config.py가 MA 폴더 안에 있다고 가정하고, MA/config.py -> MA -> 프로젝트 루트
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
 
 class Settings:
@@ -25,7 +25,7 @@ class Settings:
     # ----------------------------
     # models 폴더는 PROJECT_ROOT 아래에 있다고 가정
     SIGLIP_MODEL_PATH = os.getenv("SIGLIP_PATH", str(PROJECT_ROOT / "models" / "siglip2-base"))
-    REID_WEIGHTS_PATH = os.getenv("REID_PATH", str(PROJECT_ROOT / "models" / "osnet_reid"))  
+    REID_WEIGHTS_PATH = str(PROJECT_ROOT / "models" / "osnet_reid" / "pytorch_model.bin")  
     SIGLIP_THRESHOLD = float(os.getenv("SIGLIP_THRESHOLD", "0.3")) # SigLIP 임계값(운영 튜닝 값)
 
     # ----------------------------
