@@ -3,10 +3,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Dict, List, Optional
 
-from hw_ai.track.types import Tracks
+from edge.hw_ai.track.types import Tracks
 from .types import EventCandidate
 
-from config.match_criteria import (
+from edge.hw_ai.config.match_criteria import (
     MATCH_THRESHOLD,
     MATCH_MIN_DURATION_SEC,
     EVENT_COOLDOWN_SEC,

@@ -5,7 +5,7 @@ from typing import List
 import numpy as np
 import supervision as sv
 
-from hw_ai.detect.types import Det
+from edge.hw_ai.detect.types import Det
 from .types import Track, Tracks
 
 
