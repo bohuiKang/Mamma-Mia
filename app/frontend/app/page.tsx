@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useRef, useCallback } from "react";
 import { SearchSidebar } from "@/components/sidebar/search-sidebar";
 import { MapView } from "@/components/map/map-view";
 import { useSearchStore } from "@/lib/store";
 import { Bell } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { RealtimeNotification } from "@/components/ui/realtime-notification";
 
 export default function HomePage() {
   const { isSearching, realtimeCandidates } = useSearchStore();
@@ -14,7 +15,28 @@ export default function HomePage() {
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const router = useRouter();
 
-  // 더미 데이터 생성 로컬 인터벌 제거 (실제 서비스는 WebSocket 또는 API를 통해 realtimeCandidates를 수신함)
+  // 실시간 후보군 감지 및 알림 로직 개선 (탐색 중에만 작동)
+  const isMounted = useRef(false);
+  useEffect(() => {
+    // 1. 실제로 탐색 중(isSearching)인지 확인
+    // 2. 마운트 직후(새로고침) 기존 데이터로 인한 알림 발동 차단
+    if (isSearching && realtimeCandidates.length > 0) {
+      if (!isMounted.current) {
+        isMounted.current = true;
+        return;
+      }
+
+      const latest = realtimeCandidates[realtimeCandidates.length - 1];
+      setNotification(`${latest.cameraName}에서 새로운 후보가 탐지되었습니다.`);
+    } else if (!isSearching) {
+      isMounted.current = false;
+    }
+  }, [realtimeCandidates.length, isSearching]); // 탐색 상태 변화도 감지하게 수정
+
+  // [이슈 해결] useCallback을 사용하여 알림 컴포넌트의 불필요한 리렌더링/초기화 방지
+  const handleCloseNotification = useCallback(() => {
+    setNotification(null);
+  }, []);
 
   return (
     <main className="flex h-screen w-full overflow-hidden bg-[#020617]">
@@ -26,21 +48,11 @@ export default function HomePage() {
       <div className="flex-1 relative">
         <MapView />
 
-        {notification && (
-          <div
-            className="absolute top-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-4 px-6 py-4 bg-orange-600/90 backdrop-blur-xl text-white rounded-2xl shadow-2xl shadow-orange-500/20 animate-in fade-in slide-in-from-top-6 duration-500 border border-white/20"
-            role="alert"
-            aria-live="polite"
-          >
-            <div className="w-10 h-10 bg-white/20 rounded-xl flex items-center justify-center">
-              <Bell className="w-5 h-5 animate-pulse" />
-            </div>
-            <div>
-              <p className="text-xs font-bold uppercase tracking-widest text-orange-200 opacity-80 mb-0.5">Real-time Detection</p>
-              <span className="font-bold text-base">{notification}</span>
-            </div>
-          </div>
-        )}
+        <RealtimeNotification
+          message={notification}
+          onClose={handleCloseNotification}
+          icon="bell"
+        />
 
         {isSearching && (
           <div className="absolute bottom-8 left-8 flex flex-col gap-4">

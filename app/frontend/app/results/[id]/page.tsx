@@ -21,6 +21,7 @@ import { useSearchStore, Candidate } from '@/lib/store';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { CandidatePopup } from '@/components/popup/candidate-popup';
+import { RealtimeNotification } from '@/components/ui/realtime-notification';
 
 export default function ResultsPage({ params }: { params: Promise<{ id: string }> }) {
     const { id } = use(params);
@@ -41,6 +42,7 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
     const [sortBy, setSortBy] = useState<'latest' | 'oldest' | 'accuracy'>('latest');
     const [selectedCandidate, setSelectedCandidate] = useState<Candidate | null>(null);
     const [popupType, setPopupType] = useState<'realtime' | 'past' | null>(null);
+    const [notification, setNotification] = useState<string | null>(null);
 
     // [이슈 해결] 클로저 문제 해결을 위한 Ref 도입
     const isExploringRef = React.useRef(isExploring);
@@ -96,7 +98,10 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
                             }
                         };
 
-                        if (data.priority === 1) addRealtimeCandidate(mappedCandidate);
+                        if (data.priority === 1) {
+                            addRealtimeCandidate(mappedCandidate);
+                            setNotification(`${mappedCandidate.cameraName}에서 새로운 후보가 발견되었습니다!`);
+                        }
                         else addPastCandidate(mappedCandidate);
                     } else if (data.type === 'search_complete') {
                         setIsExploring(false);
@@ -157,10 +162,21 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
         return new Date(iso).toLocaleTimeString('ko-KR', { hour12: false });
     };
 
+    // [이슈 해결] useCallback을 사용하여 알림 컴포넌트의 불필요한 리렌더링/초기화 방지
+    const handleCloseNotification = useCallback(() => {
+        setNotification(null);
+    }, []);
+
     if (!mounted) return null;
 
     return (
-        <div className="min-h-screen bg-[#020617] text-slate-200">
+        <div className="min-h-screen bg-[#020617] text-slate-200 relative overflow-x-hidden">
+            {/* 공통 실시간 알림 컴포넌트 적용 */}
+            <RealtimeNotification
+                message={notification}
+                onClose={handleCloseNotification}
+            />
+
             {/* Header */}
             <header className="sticky top-0 z-40 w-full border-b border-white/5 bg-slate-950/80 backdrop-blur-md">
                 <div className="flex items-center justify-between px-10 pt-10 pb-6">
@@ -201,10 +217,19 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
                             )}
                             title={isExploring ? "진행 중인 탐색을 중단하고 홈으로 돌아갑니다." : "탐색 결과 확인을 마치고 홈으로 돌아갑니다."}
                             onClick={async () => {
-                                if (isExploring) {
-                                    await stopSearch(id);
+                                try {
+                                    // 탐색 중이라면 중단 API 호출
+                                    if (isExploring) {
+                                        await stopSearch(id);
+                                    }
+                                    // 확실한 상태 초기화 후 홈으로 이동
+                                    const { resetStore } = useSearchStore.getState();
+                                    resetStore();
+                                    router.push('/');
+                                } catch (error) {
+                                    console.error("탐색 종료 중 오류 발생:", error);
+                                    router.push('/'); // 오류가 나더라도 홈으로는 이동
                                 }
-                                router.push('/');
                             }}
                         >
                             <StopCircle className="w-4 h-4 mr-2" />
