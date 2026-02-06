@@ -13,7 +13,7 @@ load_dotenv()
 
 # 1. DB 연결 정보 구성 (기존과 동일)
 MYSQL_ID = quote_plus(os.getenv('MYSQL_ID', 'root'))
-MYSQL_PASSWORD = quote_plus(os.getenv('MYSQL_PASSWORD', ''))
+MYSQL_PASSWORD = quote_plus(os.getenv('MYSQL_PASSWORD', 'aiotb101'))
 MYSQL_HOST = quote_plus(os.getenv('MYSQL_HOST', 'localhost'))
 MYSQL_PORT = quote_plus(os.getenv('MYSQL_PORT', '3306'))
 MYSQL_DB = quote_plus(os.getenv('MYSQL_DB', 'fed_db'))

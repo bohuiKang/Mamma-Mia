@@ -13,11 +13,14 @@ import requests
 import os
 from datetime import datetime
 
+import uvicorn
+
     
 # ----------------------------스케줄러----------------------------------
 
 EDGE_DEVICES = [
-    {"id": "edge_01", "ip": "localhost", "port": 5000},
+    {"id": "edge_02", "ip": "edge2.mammamias.work"},
+    # {"id": "edge_01", "ip": "edge1.mammamias.work"}
 ]
 
 def trigger_edge_training():
@@ -25,7 +28,7 @@ def trigger_edge_training():
     print("[Scheduler] Starting Federated Learning on edges...")
     for edge in EDGE_DEVICES:
         try:
-            url = f"http://{edge['ip']}:{edge['port']}/train"
+            url = f"http://{edge['ip']}/train"
             # 비동기로 훈련 시작 신호만 보냄
             requests.post(url, json={"mode": "fl_train"})
         except Exception as e:
@@ -45,7 +48,7 @@ def aggregate_and_push_model():
             data = {'version': 'v1.0.0'}
             for edge in EDGE_DEVICES:
                 try:
-                    url = f"http://{edge['ip']}:{edge['port']}/update-model"
+                    url = f"http://{edge['ip']}/update-model"
                     response = requests.post(url, files=files, data=data, timeout=30)
                     print(f"Pushed to {edge['id']}: {response.status_code}")
                 except Exception as e:
@@ -58,8 +61,8 @@ async def lifespan(app: FastAPI):
     scheduler = BackgroundScheduler()
     
     # 작업 추가
-    scheduler.add_job(trigger_edge_training, CronTrigger(hour=2, minute=0), id="train_job")
-    scheduler.add_job(aggregate_and_push_model, CronTrigger(hour=4, minute=0), id="push_job")
+    scheduler.add_job(trigger_edge_training, CronTrigger(hour=13, minute=22), id="train_job")
+    scheduler.add_job(aggregate_and_push_model, CronTrigger(hour=13, minute=24), id="push_job")
     
     scheduler.start()
     yield  # --- 여기서 앱이 실행됨 ---
@@ -91,3 +94,6 @@ async def collect_grads(data: dict, db: Session = Depends(get_session)):
     except Exception as e:
         db.rollback()
         raise HTTPException(status_code=500, detail=str(e))
+    
+if __name__ == "__main__":
+    uvicorn.run(app, host="0.0.0.0", port=8000)

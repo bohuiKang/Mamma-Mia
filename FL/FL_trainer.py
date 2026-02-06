@@ -39,6 +39,8 @@ def aggregate_grads_pure_sum(grad_list_per_edge, total_sample_count):
     모든 엣지에서 온 '누적 합' Gradient를 단순히 다 더한 뒤,
     전체 샘플 수로 나누어 최종 평균 Gradient를 구합니다.
     """
+    if not grad_list_per_edge:
+        return None
     # 1. 결과용 리스트 초기화 (첫 번째 엣지 구조 복사)
     final_grads = [np.zeros_like(g) if g is not None else None for g in grad_list_per_edge[0]]
 
@@ -83,7 +85,7 @@ def update_server_model(model, final_grads, lr=0.01):
     optimizer.zero_grad()
 
 
-def train(version='v1.0.0', target_time=datetime(2026, 1, 22), model_path="yolov8n.pt"):
+def train(version='v1.0.0', target_time=datetime(2026, 2, 6), model_path="global_models/updated_model.pt"):
     db = get_session()
     session = next(db)
     data = get_gradients_by_version_and_time(session, version=version, target_time=target_time)
@@ -94,9 +96,11 @@ def train(version='v1.0.0', target_time=datetime(2026, 1, 22), model_path="yolov
         grads.append(restored_grads)
         sample_sum += n_samples
     final_grads = aggregate_grads_pure_sum(grads, sample_sum)
-    model = YOLO(model_path)
-    update_server_model(model.model, final_grads, lr=0.01)
-    model.save("global_models/updated_model.pt")
+    if final_grads:
+        model = YOLO(model_path)
+        update_server_model(model.model, final_grads, lr=0.01)
+        model.save("global_models/updated_model.pt")
+        print("training finished")
     
 if __name__ == "__main__":
     train()
