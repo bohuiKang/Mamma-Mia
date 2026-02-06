@@ -1,71 +1,115 @@
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Dict, Any, Optional
 import json
-import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Dict, Optional
+
 import requests
 
-from .uploader_mock import UploadResult
-from hw_ai.upload.queue.io import UploadQueuePaths
-
-# ✅ import 경로 통일 (기존: hw_ai.clip.clip_writer)
-try:
-    from hw_ai.clip.clip_writer import normalize_meta_for_central
-except Exception:  # fallback for FL/alt PYTHONPATH
-    from hw_ai.clip.clip_writer import normalize_meta_for_central
+from .result import UploadResult
+from .normalize_meta import normalize_meta_for_central
 
 
+def _guess_thumb_mime(thumb_fp: Path) -> str:
+    ext = thumb_fp.suffix.lower()
+    if ext in [".jpg", ".jpeg"]:
+        return "image/jpeg"
+    if ext == ".png":
+        return "image/png"
+    if ext == ".webp":
+        return "image/webp"
+    return "application/octet-stream"
+
+
+def _normalize_auth_token(token: str) -> str:
+    """
+    서버가 보통 'Authorization: Bearer <token>' 형태를 기대하므로
+    - 이미 Bearer가 있으면 그대로
+    - 없으면 붙여서 보냄
+    """
+    t = (token or "").strip()
+    if not t:
+        return ""
+    if t.lower().startswith("bearer "):
+        return t
+    return f"Bearer {t}"
+
+
+@dataclass(frozen=True)
 class HttpUploader:
-    def __init__(
-        self,
-        *,
-        endpoint: str,
-        token: Optional[str] = None,
-        timeout_sec: float = 30.0,
-    ):
-        self.endpoint = endpoint
-        self.token = token
-        self.timeout_sec = float(timeout_sec)
+    endpoint: str
+    token: Optional[str] = None
+    timeout_sec: float = 30.0
 
-    def upload_event_dir(self, event_dir: Path) -> UploadResult:
-        meta_fp = event_dir / "meta.json"
-        clip_fp = event_dir / "clip.mp4"
-
-        if not meta_fp.exists():
-            return UploadResult(ok=False, error_type="unknown", error_message="meta.json missing")
-        if not clip_fp.exists():
-            return UploadResult(ok=False, error_type="unknown", error_message="clip.mp4 missing")
-
+    def upload_one(self, *, event_dir: Path, meta_fp: Path, clip_fp: Path, thumb_fp: Optional[Path]) -> UploadResult:
+        # 1) meta.json 읽기
         try:
             meta = json.loads(meta_fp.read_text(encoding="utf-8"))
         except Exception as e:
             return UploadResult(ok=False, error_type="unknown", error_message=f"meta.json read failed: {e}")
 
-        # clip_writer 기준 SSOT 정규화
+        # 2) SSOT 정규화
         try:
             meta = normalize_meta_for_central(meta)
         except Exception as e:
             return UploadResult(ok=False, error_type="unknown", error_message=f"meta normalize failed: {e}")
 
+        # 3) 헤더 (Authorization)
         headers: Dict[str, str] = {}
         if self.token:
-            headers["Authorization"] = self.token
+            auth = _normalize_auth_token(self.token)
+            if auth:
+                headers["Authorization"] = auth
+
+        # 4) multipart 구성
+        #    - meta_json: "문자열" form field (data)
+        #    - thumbnail_image / clip_video: 파일 (files)
+        data = {
+            "meta_json": json.dumps(meta, ensure_ascii=False),
+        }
+
+        files = {}
+
+        # thumbnail_image는 서버에서 필수라고 했으니:
+        # thumb_fp가 없으면 여기서 명확히 실패 처리 (조용히 보내면 서버가 422로 터짐)
+        if not thumb_fp:
+            return UploadResult(ok=False, error_type="unknown", error_message="thumbnail_image missing: thumb_fp is None")
 
         try:
-            with open(clip_fp, "rb") as clip_f:
-                files = {
-                    "meta_json": ("meta.json", json.dumps(meta), "application/json"),
-                    "clip_video": ("clip.mp4", clip_f, "video/mp4"),
-                }
-                resp = requests.post(
-                    self.endpoint,
-                    files=files,
-                    headers=headers,
-                    timeout=self.timeout_sec,
-                )
+            thumb_f = open(thumb_fp, "rb")
+        except Exception as e:
+            return UploadResult(ok=False, error_type="unknown", error_message=f"thumbnail open failed: {e}")
+
+        try:
+            # clip_video
+            clip_f = open(clip_fp, "rb")
+        except Exception as e:
+            thumb_f.close()
+            return UploadResult(ok=False, error_type="unknown", error_message=f"clip open failed: {e}")
+
+        try:
+            files["thumbnail_image"] = ("thumb" + thumb_fp.suffix.lower(), thumb_f, _guess_thumb_mime(thumb_fp))
+            files["clip_video"] = ("clip.mp4", clip_f, "video/mp4")
+
+            resp = requests.post(
+                self.endpoint,
+                headers=headers,
+                data=data,
+                files=files,
+                timeout=self.timeout_sec,
+            )
         except Exception as e:
             return UploadResult(ok=False, error_type="network", error_message=str(e))
+        finally:
+            try:
+                thumb_f.close()
+            except Exception:
+                pass
+            try:
+                clip_f.close()
+            except Exception:
+                pass
 
         if not resp.ok:
             return UploadResult(
