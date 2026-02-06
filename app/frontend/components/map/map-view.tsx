@@ -74,7 +74,7 @@ export function MapView({ className }: MapViewProps) {
    */
   const posToPixel = useCallback((x_pos: number, y_pos: number) => {
     const transform = getCoverTransform();
-    if (!transform || !imgDims) return { x: 0, y: 0 };
+    if (!transform || !imgDims) return null;
     const { scale, offsetX, offsetY } = transform;
     return {
       x: (x_pos / 100) * imgDims.w * scale + offsetX,
@@ -249,7 +249,8 @@ export function MapView({ className }: MapViewProps) {
 
         {/* 확정된 탐색 구역 표시 */}
         {imgDims && circles.map((circle) => {
-          const center = posToPixel(circle.center.lng, circle.center.lat);
+          const pos = posToPixel(circle.center.lng, circle.center.lat);
+          if (!pos) return null;
           const transform = getCoverTransform();
           const radiusPx = (circle.radius / 100) * (transform?.scale ?? 1) * imgDims.h;
 
@@ -258,8 +259,8 @@ export function MapView({ className }: MapViewProps) {
               key={circle.id}
               className="absolute rounded-full border-2 border-orange-500 bg-orange-500/10 pointer-events-none group shadow-[0_0_30px_rgba(249,115,22,0.1)] ring-1 ring-orange-500/20"
               style={{
-                left: `${center.x}px`,
-                top: `${center.y}px`,
+                left: `${pos.x}px`,
+                top: `${pos.y}px`,
                 width: radiusPx * 2,
                 height: radiusPx * 2,
                 transform: "translate(-50%, -50%)",
@@ -280,6 +281,7 @@ export function MapView({ className }: MapViewProps) {
           (() => {
             const center = posToPixel(drawingStart.x, drawingStart.y);
             const mouse = posToPixel(currentMouse.x, currentMouse.y);
+            if (!center || !mouse) return null;
             const dx = mouse.x - center.x;
             const dy = mouse.y - center.y;
             const radius = Math.sqrt(dx * dx + dy * dy);
@@ -301,7 +303,14 @@ export function MapView({ className }: MapViewProps) {
 
         {/* CCTV 마커 레이어 */}
         {imgDims && cameras.map((camera) => {
+          const transform = getCoverTransform();
           const pixel = posToPixel(camera.x_pos ?? 0, camera.y_pos ?? 0);
+          if (!pixel || !transform) return null;
+
+          // 반응형 안정성을 위해 픽셀을 퍼센트로 변환하여 스타일 적용
+          const pctX = (pixel.x / transform.rect.width) * 100;
+          const pctY = (pixel.y / transform.rect.height) * 100;
+
           const isSelected = selectedCctvIds.includes(camera.id);
           const isOverridden = manualOverrideIds.includes(camera.id);
           const isActive = camera.status === "online";
@@ -316,8 +325,8 @@ export function MapView({ className }: MapViewProps) {
                 isDrawingMode && "pointer-events-none"
               )}
               style={{
-                left: `${pixel.x}px`,
-                top: `${pixel.y}px`,
+                left: `${pctX}%`,
+                top: `${pctY}%`,
                 transform: "translate(-50%, -100%)",
               }}
               onClick={(e) => handleMarkerClick(e, camera.id)}

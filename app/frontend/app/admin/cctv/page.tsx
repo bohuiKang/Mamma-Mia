@@ -113,13 +113,15 @@ export default function CCTVManagementPage() {
         return { scale, offsetX, offsetY };
     }, [imgDims]);
 
-    const posToPixel = useCallback((x_pos: number, y_pos: number) => {
+    const posToPercentage = useCallback((x_pos: number, y_pos: number) => {
         const transform = getCoverTransform();
-        if (!transform || !imgDims) return { x: 0, y: 0 };
+        if (!transform || !imgDims || !mapRef.current) return null;
+        const rect = mapRef.current.getBoundingClientRect();
         const { scale, offsetX, offsetY } = transform;
+
         return {
-            x: (x_pos / 100) * imgDims.w * scale + offsetX,
-            y: (y_pos / 100) * imgDims.h * scale + offsetY
+            x: ((x_pos / 100) * imgDims.w * scale + offsetX) / rect.width * 100,
+            y: ((y_pos / 100) * imgDims.h * scale + offsetY) / rect.height * 100
         };
     }, [getCoverTransform, imgDims]);
 
@@ -184,7 +186,7 @@ export default function CCTVManagementPage() {
         }
     };
 
-    const markerPos = posToPixel(formData.x_pos, formData.y_pos);
+    const markerPos = posToPercentage(formData.x_pos, formData.y_pos);
 
     return (
         <div className="p-8 h-full overflow-y-auto bg-slate-950 text-slate-100">
@@ -314,12 +316,12 @@ export default function CCTVManagementPage() {
                                         }}
                                     />
 
-                                    {imgDims && (
+                                    {imgDims && markerPos && (
                                         <div
                                             className="absolute w-12 h-12 -ml-6 -mt-12 text-orange-500 pointer-events-none drop-shadow-[0_0_15px_rgba(249,115,22,0.7)]"
                                             style={{
-                                                left: `${markerPos.x}px`,
-                                                top: `${markerPos.y}px`,
+                                                left: `${markerPos.x}%`,
+                                                top: `${markerPos.y}%`,
                                             }}
                                         >
                                             <MapPin className="w-full h-full fill-current drop-shadow-lg" />
