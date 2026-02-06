@@ -177,7 +177,7 @@ def preprocess_data(search_target, context):
             new_path = infer_video_realtime(RealtimeVideoInferConfig(weights="models/model.pt"), target['source_path'], ctx=context)
                                 
             if new_path:
-                target['meta_json_path'] = new_path
+                target['meta_json_path'] = new_path['out_path']
                 print(f"    - 분석 완료: {new_path}")
             else:
                 print(f"    - 분석 실패. 다음으로 넘어감.")
@@ -187,8 +187,10 @@ def preprocess_data(search_target, context):
             # 3. 이미 분석된 데이터를 만난 경우
             print(f" -> [{idx}] 이미 분석된 데이터 존재. 최신성 확보됨.")
             needs_yolo_processing = False # 플래그를 꺼서 while문 탈출
-            context.close()
-            return search_target
+
+    context.close()
+    return search_target
+
 
 
 if __name__ == "__main__":
