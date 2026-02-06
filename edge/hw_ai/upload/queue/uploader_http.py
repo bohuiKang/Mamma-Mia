@@ -102,7 +102,7 @@ class HttpUploader:
             )
 
             data = {"meta_json": meta_json_str}
-
+            print(thumb_fp)
             with thumb_fp.open("rb") as thumb_f, clip_fp.open("rb") as clip_f:
                 files = {
                     "thumbnail_image": ("thumb.jpg", thumb_f, "image/jpeg"),
