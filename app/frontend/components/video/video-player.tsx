@@ -93,20 +93,35 @@ export function VideoPlayer({
         return `${mins}:${secs.toString().padStart(2, "0")}`;
     };
 
-    // 로컬 시간 형식으로 타임스탬프 변환
-    const formatTimestamp = (isoString: string) => {
+    // 성능 최적화: 기준 날짜 포맷팅 정보를 메모이제이션하거나 최소한의 연산으로 처리
+    const baseDateRef = useRef<{ iso: string; formatted: string } | null>(null);
+
+    const formatTimestamp = (isoString: string, offsetSeconds: number = 0) => {
         if (!isoString) return "--:--:--";
+
+        // 기준 날짜(년-월-일)가 바뀌지 않았다면 캐시된 문자열 사용
+        if (!baseDateRef.current || baseDateRef.current.iso !== isoString) {
+            const d = new Date(isoString);
+            baseDateRef.current = {
+                iso: isoString,
+                formatted: d.toLocaleDateString("ko-KR", {
+                    year: "numeric",
+                    month: "2-digit",
+                    day: "2-digit",
+                })
+            };
+        }
+
         try {
+            // 시간 계산을 수동으로 하여 toLocaleString 호출 최소화 (성능 최적화)
             const date = new Date(isoString);
-            if (isNaN(date.getTime())) return isoString;
-            return date.toLocaleString("ko-KR", {
-                year: "numeric",
-                month: "2-digit",
-                day: "2-digit",
-                hour: "2-digit",
-                minute: "2-digit",
-                second: "2-digit",
-            });
+            const adjustedDate = new Date(date.getTime() + offsetSeconds * 1000);
+
+            const hh = String(adjustedDate.getHours()).padStart(2, '0');
+            const mm = String(adjustedDate.getMinutes()).padStart(2, '0');
+            const ss = String(adjustedDate.getSeconds()).padStart(2, '0');
+
+            return `${baseDateRef.current.formatted} ${hh}:${mm}:${ss}`;
         } catch {
             return isoString;
         }
@@ -212,9 +227,10 @@ export function VideoPlayer({
                     </div>
                 )}
 
-                {/* 타임스탬프 오버레이 */}
-                <div className="absolute top-4 right-4 px-2 py-1 bg-black/60 rounded text-xs font-mono text-white/90 z-20 backdrop-blur-md border border-white/5">
-                    {formatTimestamp(timestampIso)}
+                {/* 타임스탬프 오버레이: 비디오 재생 시간에 맞춰 동적으로 흐르게 수정 */}
+                <div className="absolute top-4 right-4 px-3 py-1.5 bg-black/70 rounded-lg text-sm font-mono text-white z-20 backdrop-blur-md border border-white/20 shadow-xl flex items-center gap-2">
+                    <Clock className="w-3.5 h-3.5 text-orange-400" />
+                    {formatTimestamp(clipRange?.startIso || timestampIso, currentTime)}
                 </div>
 
                 {/* 하단 컨트롤 도구 모음 (Hover 시 노출) */}
@@ -223,34 +239,35 @@ export function VideoPlayer({
                     onClick={(e) => e.stopPropagation()}
                 >
                     {/* 재생 진행 바 및 클립 시간 표시 */}
-                    <div className="mb-3 group/progress">
-                        <div className="flex justify-between text-[10px] font-black text-white/80 mb-1.5 px-0.5 tracking-wider">
-                            <div className="flex items-center gap-1">
-                                <Clock className="w-2.5 h-2.5" />
+                    <div className="mb-4 group/progress pt-2">
+                        <div className="flex justify-between text-[11px] font-black text-white mb-2 px-0.5 tracking-wider items-end">
+                            <div className="flex items-center gap-1.5 opacity-80">
+                                <Clock className="w-3 h-3 text-orange-400" />
                                 <span>{formatWallClockTime(clipRange?.startIso || timestampIso)}</span>
                             </div>
-                            <div className="text-white bg-orange-500 border border-orange-400/50 px-1.5 rounded-sm scale-90 w-[72px] flex justify-center font-mono shadow-[0_0_10px_rgba(249,115,22,0.3)]">
-                                {formatWallClockTime(clipRange?.startIso || timestampIso, currentTime)}
-                            </div>
-                            <span className="text-white/40">{formatWallClockTime(clipRange?.startIso || timestampIso, videoRef.current?.duration || 0)}</span>
+                            {/* 중앙 배지 제거됨 */}
+                            <span className="text-white/40 opacity-80">{formatWallClockTime(clipRange?.startIso || timestampIso, videoRef.current?.duration || 0)}</span>
                         </div>
 
                         <div
-                            className="h-1 bg-white/10 rounded-full cursor-pointer relative"
+                            className="h-2 bg-white/20 rounded-full cursor-pointer relative group/bar transition-all hover:h-3"
                             onClick={handleSeek}
                         >
-                            <div className="absolute inset-0 h-full bg-primary/20 rounded-full opacity-0 group/progress:opacity-100 transition-opacity" />
+                            <div className="absolute inset-0 h-full bg-primary/20 rounded-full opacity-0 group-hover/progress:opacity-100 transition-opacity" />
                             <div
-                                className="h-full bg-orange-500 transition-all relative z-10 rounded-full"
+                                className="h-full bg-orange-500 transition-all relative z-10 rounded-full shadow-[0_0_10px_rgba(249,115,22,0.5)]"
                                 style={{
                                     width: `${videoRef.current?.duration
                                         ? (currentTime / videoRef.current.duration) * 100
                                         : 0
                                         }%`,
                                 }}
-                            />
+                            >
+                                {/* 재생바 핸들(Knob) 추가: 조작 시 가이드 역할 */}
+                                <div className="absolute right-0 top-1/2 -translate-y-1/2 w-4 h-4 rounded-full bg-white border-2 border-orange-500 shadow-xl opacity-0 group-hover/bar:opacity-100 transition-opacity scale-0 group-hover/bar:scale-100" />
+                            </div>
                         </div>
-                        <div className="flex justify-between text-[9px] text-white/40 mt-1 font-mono tracking-tight">
+                        <div className="flex justify-between text-[11px] text-white/60 mt-2 font-mono tracking-tight font-bold">
                             <span>{formatVideoTime(currentTime)}</span>
                             <span>{formatVideoTime(videoRef.current?.duration || 10)}</span>
                         </div>
