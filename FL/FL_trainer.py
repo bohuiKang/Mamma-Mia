@@ -95,6 +95,8 @@ def train(version='v1.0.0', target_time=datetime(2026, 2, 6), model_path="global
         restored_grads, n_samples = restore_grads_from_object(item)
         grads.append(restored_grads)
         sample_sum += n_samples
+    for i in grads:
+        print(len(i))
     final_grads = aggregate_grads_pure_sum(grads, sample_sum)
     if final_grads:
         model = YOLO(model_path)

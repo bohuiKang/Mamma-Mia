@@ -48,7 +48,7 @@ def aggregate_and_push_model():
             data = {'version': 'v1.0.0'}
             for edge in EDGE_DEVICES:
                 try:
-                    url = f"http://{edge['ip']}/update-model"
+                    url = f"http://{edge['ip']}/update_model"
                     response = requests.post(url, files=files, data=data, timeout=30)
                     print(f"Pushed to {edge['id']}: {response.status_code}")
                 except Exception as e:
@@ -61,8 +61,10 @@ async def lifespan(app: FastAPI):
     scheduler = BackgroundScheduler()
     
     # 작업 추가
-    scheduler.add_job(trigger_edge_training, CronTrigger(hour=13, minute=22), id="train_job")
-    scheduler.add_job(aggregate_and_push_model, CronTrigger(hour=13, minute=24), id="push_job")
+    scheduler.add_job(trigger_edge_training, CronTrigger(hour=15, minute=31), id="train_job")
+    scheduler.add_job(trigger_edge_training, CronTrigger(hour=15, minute=32), id="train_job2")
+    scheduler.add_job(trigger_edge_training, CronTrigger(hour=15, minute=33), id="train_job3")
+    scheduler.add_job(aggregate_and_push_model, CronTrigger(hour=15, minute=38), id="push_job")
     
     scheduler.start()
     yield  # --- 여기서 앱이 실행됨 ---
