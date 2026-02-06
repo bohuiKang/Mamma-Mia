@@ -82,8 +82,9 @@ class HttpUploader:
 
             # Base headers (token-based)
             headers: Dict[str, str] = {
-                # "Authorization": self.cfg.token,
+                "Authorization": self.cfg.token,
                 "auth-key": self.cfg.token,
+                "auth_key": self.cfg.token,
                 "Idempotency-Key": idem_key,
             }
             # NEW: merge caller headers (caller wins -> can override Authorization)
@@ -115,6 +116,9 @@ class HttpUploader:
                     files=files,
                     timeout=self.cfg.timeout_sec,
                 )
+
+                print(r.status_code)
+                print(r.text)
 
             if 200 <= r.status_code < 300:
                 return UploadResult(ok=True, http_status=r.status_code)
