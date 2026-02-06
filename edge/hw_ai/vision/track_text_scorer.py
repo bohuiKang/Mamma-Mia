@@ -4,7 +4,7 @@ from dataclasses import dataclass, field
 from typing import Dict, Iterable, List, Optional, Tuple
 import time
 
-from edge.hw_ai.config.match_criteria import (
+from hw_ai.config.match_criteria import (
     MATCH_TOPK,
     MATCH_THRESHOLD,
 )

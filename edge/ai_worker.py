@@ -11,7 +11,8 @@ import time
 from datetime import datetime
 from typing import Optional, Dict, Any
 
-from hw_ai.federated import infer_video_offline_from_jsonl, infer_video_realtime, RealtimeVideoInferConfig, InferContext
+from hw_ai.federated import infer_video_realtime, RealtimeVideoInferConfig, InferContext
+from hw_ai.federated.offline_from_jsonl import infer_video_offline_from_jsonl
 from hw_ai.detect.yolo_runner import YoloConfig
 from edge_fl_util import train_and_send
 

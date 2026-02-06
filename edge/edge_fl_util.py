@@ -118,7 +118,9 @@ def encode_grads(grads):
 def train_and_send(model, dataset):
     grads = get_grads(model, dataset)
 
-    print(len(grads))
+    if len(grads) != 184:
+        print("invalid data printed")
+        return
 
     # 3. JSON 데이터 구성
     data = {
