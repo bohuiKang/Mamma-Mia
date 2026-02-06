@@ -64,7 +64,8 @@ def fetch_unsearched_video() -> Optional[Segment]:
     with app.app_context():
         target_segment = Segment.query.filter(
             Segment.meta_json_path == None,
-            Segment.deleted_at_ms == None
+            Segment.deleted_at_ms == None,
+            Segment.segment_end_ts_ms != None
         ).order_by(Segment.segment_start_ts_ms.asc()).first()
 
     return target_segment
@@ -252,9 +253,10 @@ if __name__ == "__main__":
                         raw_text=current_task['payload']['raw_text'],
                         cctv_id=current_task['payload']['cctv_id'],
                         search_id=current_task['payload']['search_id'],
-                        complete = False if data else True,
+                        complete = False if search_target else True,
                         priority=1,
-                        headers=current_task.get('headers')
+                        headers=current_task.get('headers'),
+                        upload_endpoint="http://ai.mammamias.work/api/v1/ingest"
                     )
 
                 else:
@@ -267,9 +269,10 @@ if __name__ == "__main__":
                         raw_text=current_task['payload']['raw_text'],
                         cctv_id=current_task['payload']['cctv_id'],
                         search_id=current_task['payload']['search_id'],
-                        complete = False if data else True,
+                        complete = False if search_target else True,
                         priority=2,
-                        headers=current_task.get('headers')
+                        headers=current_task.get('headers'),
+                        upload_endpoint="http://ai.mammamias.work/api/v1/ingest"
                     )
 
             else:

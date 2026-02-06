@@ -1,5 +1,5 @@
-from ai_worker import fetch_unsearched_video, save_json_path, end_task
-from hw_ai.federated import infer_video_realtime, RealtimeVideoInferConfig, InferContext
+from ai_worker import fetch_unsearched_video, save_json_path, fetch_search_targets, preprocess_data
+from hw_ai.federated import infer_video_realtime, RealtimeVideoInferConfig, InferContext, infer_video_offline_from_jsonl
 
 import gc, os
 from ultralytics.data import YOLODataset
@@ -41,5 +41,65 @@ def train_logic():
     del dataset
     gc.collect()
 
+def search():
+    search_id = -1
+    print("[SEARCH] Starting/Resuming search")
+    new_task_id = 1
+    # 이 과정에서 모델 코어를 VLM으로 사용할 예정이므로 모델 교체
+    while True:
+        if search_id != new_task_id:
+            search_target = fetch_search_targets(
+                start_time="2026-02-05T22:29:33+09:00", 
+                end_time="2026-02-05T22:30:35+09:00"
+            ) # 리스트 마지막이 가장 최신 데이터
+
+            print(search_target)
+            
+            if search_target:
+                search_target = preprocess_data(search_target, InferContext())
+                search_target.append("START")
+                print("[SEARCH] YOLO 전처리 단계 종료.")
+
+            search_id = new_task_id
+            print('[SEARCH] search_target_loaded')
+                
+        if search_target:
+            data = search_target.pop()
+            if data == "START" and search_target:
+                data = search_target.pop()
+                print("poppop")
+                print(infer_video_offline_from_jsonl(
+                    uri=data['source_path'],
+                    dets_jsonl=data['meta_json_path'],
+                    seconds=12.0,
+                    fps=10.0,
+                    out_dir="outputs/events",
+                    raw_text="",
+                    complete = False if search_target else True,
+                    priority=1,
+                    upload_token="Bearer cyn490qu8r",
+                    upload_endpoint="http://ai.mammamias.work/api/v1/ingest"
+                )['upload'])
+
+            else:
+                print(False if search_target else True)
+                print(infer_video_offline_from_jsonl(
+                    uri=data['source_path'],
+                    dets_jsonl=data['meta_json_path'],
+                    seconds=12.0,
+                    fps=10.0,
+                    out_dir="outputs/events",
+                    raw_text="",
+                    complete = False if search_target else True,
+                    priority=2,
+                    upload_token="Bearer cyn490qu8r",
+                    upload_endpoint="http://ai.mammamias.work/api/v1/ingest"
+                )['upload'])
+
+        else:
+            search_id = -1
+            print('[SEARCH] search ended')
+            break
+
 if __name__ == "__main__":
-    train_logic()
+    search()
