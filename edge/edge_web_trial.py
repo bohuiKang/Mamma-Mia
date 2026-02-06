@@ -46,7 +46,8 @@ def start_search():
         "raw_text": "빨간 가방을 든 남자",
         "request_time": "2026-02-02T21:00:00",
         "search_start_time": "2026-02-02T15:00:00",
-        "search_end_time": "2026-02-02T16:00:00"
+        "search_end_time": "2026-02-02T16:00:00",
+        "cctv_id": "dummy-cctv"
     }
 
     try:
@@ -60,4 +61,5 @@ def start_search():
         print("에러: 엣지 서버(Flask)가 켜져 있는지 확인하세요.")
 
 if __name__ == "__main__":
+    start_search()
     start_train()

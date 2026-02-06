@@ -232,6 +232,7 @@ if __name__ == "__main__":
                     if search_target:
                         search_target = preprocess_data(search_target, context)
                         search_target.append("START")
+                        current_model_type = 'VLM'
                         print("[SEARCH] YOLO 전처리 단계 종료.")
 
                     end_search(add_working=True)
