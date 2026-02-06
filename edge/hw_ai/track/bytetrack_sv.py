@@ -6,7 +6,7 @@ import numpy as np
 import supervision as sv
 
 try:
-    from edge.hw_ai.detect.types import Det
+    from hw_ai.detect.types import Det
 except Exception:  # fallback for FL/alt PYTHONPATH
     from hw_ai.detect.types import Det
 from .types import Track, Tracks

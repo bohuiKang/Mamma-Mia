@@ -7,11 +7,11 @@ import time
 import requests
 
 from .uploader_mock import UploadResult
-from edge.hw_ai.upload.queue.io import UploadQueuePaths
+from hw_ai.upload.queue.io import UploadQueuePaths
 
 # ✅ import 경로 통일 (기존: hw_ai.clip.clip_writer)
 try:
-    from edge.hw_ai.clip.clip_writer import normalize_meta_for_central
+    from hw_ai.clip.clip_writer import normalize_meta_for_central
 except Exception:  # fallback for FL/alt PYTHONPATH
     from hw_ai.clip.clip_writer import normalize_meta_for_central
 

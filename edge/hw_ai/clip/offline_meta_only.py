@@ -17,7 +17,6 @@ from hw_ai.vision.clip_matcher import ClipMatcher, ClipConfig as ClipModelConfig
 from hw_ai.vision.track_text_scorer import TrackTextScorer
 
 
-
 def _get_native_fps(uri: str) -> float:
     cap = cv2.VideoCapture(uri)
     fps = float(cap.get(cv2.CAP_PROP_FPS) or 0.0)
@@ -111,24 +110,9 @@ def run_offline_meta_only_from_jsonl(
     *,
     uri: str,
     dets_jsonl: str,
-    cfg: OfflineMetaOnlyConfig, raw_text: str,
+    cfg: OfflineMetaOnlyConfig,
+    raw_text: str,
 ) -> Dict[str, Any]:
-    """
-    Offline meta-only pipeline (in-process):
-
-    Inputs:
-      - uri: video path
-      - dets_jsonl: jsonl produced by story6 realtime wrapper (each line contains dets + src_pos_frames/msec)
-
-    Behavior:
-      - uses dets from jsonl (no YOLO)
-      - runs ByteTrack -> EventSelector -> ClipWriter
-      - writes outputs under cfg.out_dir
-
-    Notes:
-      - video frame is fetched by seeking CAP_PROP_POS_FRAMES to record.src_pos_frames (best-effort)
-      - timeline ts_ms uses src_pos_msec (jsonl) or cap_pos_msec (fallback); idx*step_ms only if unknown
-    """
     native_fps = _get_native_fps(uri)
 
     bt = ByteTrackSV(ByteTrackConfig(fps=float(cfg.fps)))
@@ -145,7 +129,6 @@ def run_offline_meta_only_from_jsonl(
         txts = [q]
         scorer = TrackTextScorer()
 
-
     ring = RingBuffer(keep_ms=int(cfg.pre_ms))
     writer = EventClipWriter(
         ClipConfig(out_dir=str(cfg.out_dir), pre_ms=int(cfg.pre_ms), post_ms=int(cfg.post_ms), fps=float(cfg.fps))
@@ -161,19 +144,22 @@ def run_offline_meta_only_from_jsonl(
     max_frames = max(1, int(float(cfg.seconds) * float(cfg.fps)))
     base_ts = None
     last_ts = -1
-
     step_ms = int(1000.0 / float(cfg.fps))
-
 
     n_frames = 0
     n_events = 0
     t0 = time.time()
 
     try:
-        print(f"[open_jsonl] dets_jsonl={dets_jsonl} uri={uri} out_dir={cfg.out_dir} fps={cfg.fps} seconds={cfg.seconds}", flush=True)
+        print(
+            f"[open_jsonl] dets_jsonl={dets_jsonl} uri={uri} out_dir={cfg.out_dir} fps={cfg.fps} seconds={cfg.seconds}",
+            flush=True,
+        )
         from pathlib import Path as _P
+
         _jp = _P(str(dets_jsonl))
         print(f"[open_jsonl] exists={_jp.exists()} size={_jp.stat().st_size if _jp.exists() else None}", flush=True)
+
         with open(dets_jsonl, "r", encoding="utf-8") as f:
             for idx, line in enumerate(f):
                 if not line.strip():
@@ -182,6 +168,7 @@ def run_offline_meta_only_from_jsonl(
                     break
 
                 import json
+
                 rec = json.loads(line)
 
                 pos_frames = int(rec.get("src_pos_frames", -1) or -1)
@@ -191,11 +178,13 @@ def run_offline_meta_only_from_jsonl(
                 if got is None:
                     break
                 cap_pos_msec, cap_pos_frames, frame_bgr = got
+
                 raw_ts = pos_msec if pos_msec >= 0 else int(cap_pos_msec)
                 if raw_ts < 0:
                     raw_ts = int(idx * step_ms)
                 if base_ts is None:
                     base_ts = raw_ts
+
                 ts_ms = int(raw_ts - base_ts)
                 if ts_ms < last_ts:
                     ts_ms = last_ts
@@ -211,29 +200,39 @@ def run_offline_meta_only_from_jsonl(
                 ring.push(item)
 
                 dets_any = rec.get("dets", None)
-                dets = _to_det_list(dets_any)  # ✅ dict/list -> List[Det]
+                dets = _to_det_list(dets_any)
                 tracks = bt.update(dets)
 
                 match_scores = None
                 if use_text and clipm is not None and txts is not None and scorer is not None:
-                    ms = {}
+                    ms: Dict[int, float] = {}
                     for t in tracks:
                         tid = int(getattr(t, "track_id", -1) or -1)
                         if tid < 0:
                             continue
+
                         x1 = int(max(0, getattr(t, "x1", 0.0)))
                         y1 = int(max(0, getattr(t, "y1", 0.0)))
                         x2 = int(min(frame_bgr.shape[1], getattr(t, "x2", 0.0)))
                         y2 = int(min(frame_bgr.shape[0], getattr(t, "y2", 0.0)))
                         if x2 <= x1 or y2 <= y1:
                             continue
+
                         crop = frame_bgr[y1:y2, x1:x2]
                         try:
                             _, raw = clipm.best(crop, txts)
                         except Exception:
                             continue
+
                         st = scorer.update(tid, float(raw))
                         ms[tid] = float(st.match_score)
+
+                        # ✅ 프레임별 점수 로그
+                        print(
+                            f"[score] ts_ms={ts_ms} frame={idx} track={tid} "
+                            f"raw={float(raw):.3f} ema={float(st.match_score):.3f}"
+                        )
+
                     scorer.gc()
                     match_scores = ms
 
@@ -241,8 +240,8 @@ def run_offline_meta_only_from_jsonl(
                 if idx % 10 == 0:
                     print(f"[tick] idx={idx} ts_ms={ts_ms} dets={len(dets)} tracks={len(tracks)} events={len(events)}")
                 if events:
-                    n_start = sum(1 for e in events if getattr(e, 'status', None) == 'START')
-                    n_end = sum(1 for e in events if getattr(e, 'status', None) == 'END')
+                    n_start = sum(1 for e in events if getattr(e, "status", None) == "START")
+                    n_end = sum(1 for e in events if getattr(e, "status", None) == "END")
                     if n_start or n_end:
                         print(f"[events] ts_ms={ts_ms} start={n_start} end={n_end} tracks={len(tracks)}")
 
@@ -259,24 +258,21 @@ def run_offline_meta_only_from_jsonl(
                             cctv_id=str(cfg.cctv_id),
                             search_id=str(cfg.search_id),
                             priority=int(cfg.priority),
-
                             start_ts_ms=e.start_ts_ms,
                             end_ts_ms=e.end_ts_ms,
                             pre_ms=int(cfg.pre_ms),
                             post_ms=int(cfg.post_ms),
-
                             reason=e.reason,
                             frames_seen=e.frames_seen,
-
-                            x1=e.x1, y1=e.y1, x2=e.x2, y2=e.y2,
+                            x1=e.x1,
+                            y1=e.y1,
+                            x2=e.x2,
+                            y2=e.y2,
                             score=e.score,
                             cls=e.cls,
-
-                            # SSOT meta v1 (central contract)
                             bbox=[float(e.x1), float(e.y1), float(e.x2), float(e.y2)],
                             edge_score=float(e.score),
                             complete=True,
-
                             source_path=str(uri),
                             source_native_fps=float(native_fps),
                             source_start_frame_id=int(item.frame_id),
@@ -285,8 +281,10 @@ def run_offline_meta_only_from_jsonl(
                             text_filter_enabled=((raw_text or "").strip() != ""),
                             text_raw=float((match_scores or {}).get(int(e.track_id), 0.0)) if use_text else 0.0,
                             text_ema=float((match_scores or {}).get(int(e.track_id), 0.0)) if use_text else 0.0,
-                            text_passed=bool(use_text and float((match_scores or {}).get(int(e.track_id), 0.0)) >= sel.cfg.match_threshold),
-
+                            text_passed=bool(
+                                use_text
+                                and float((match_scores or {}).get(int(e.track_id), 0.0)) >= sel.cfg.match_threshold
+                            ),
                         )
 
                         writer.on_start(meta, pre_frames)
