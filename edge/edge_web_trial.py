@@ -60,6 +60,4 @@ def start_search():
         print("에러: 엣지 서버(Flask)가 켜져 있는지 확인하세요.")
 
 if __name__ == "__main__":
-    update_model()
     start_train()
-    start_search()
