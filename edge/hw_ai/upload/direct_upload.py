@@ -6,7 +6,7 @@ from typing import Any, Dict, Optional
 import json
 
 # FL 기준: edge. 없이 import (edge를 PYTHONPATH에 올려서 hw_ai로 쓰는 방식)
-from hw_ai.upload.queue.uploader_http import HttpUploader
+from hw_ai.upload.queue.uploader_http import HttpUploader, HttpUploaderConfig
 
 
 def upload_latest_event_immediate(
@@ -29,8 +29,8 @@ def upload_latest_event_immediate(
         return {"ok": False, "type": "unknown", "msg": f"no event dirs under: {event_root}"}
 
     job_dir = max(dirs, key=lambda p: p.stat().st_mtime)
-
-    uploader = HttpUploader(endpoint=endpoint, token=token)
+    cfg = HttpUploaderConfig(endpoint=endpoint, token=token)
+    uploader = HttpUploader(cfg=cfg)
 
     # NOTE: uploader_http.py가 extra headers를 지원하지 않으면 headers는 무시됨.
     # 필요하면 uploader_http.py에 extra_headers 병합 기능을 추가해야 함.

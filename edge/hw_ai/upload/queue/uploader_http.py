@@ -73,8 +73,7 @@ class HttpUploader:
     def __init__(self, cfg: HttpUploaderConfig):
         self.cfg = cfg
 
-    def upload_event_dir(self, event_dir: Path, *, attempts_so_far: int) -> UploadResult:
-        _ = attempts_so_far
+    def upload_event_dir(self, event_dir: Path) -> UploadResult:
         try:
             event_dir = Path(event_dir)
             meta_fp = event_dir / "meta.json"

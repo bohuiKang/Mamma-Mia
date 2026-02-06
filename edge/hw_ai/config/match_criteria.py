@@ -1,6 +1,6 @@
 # Track-level match score aggregation
 MATCH_TOPK: int = 5
-MATCH_THRESHOLD: float = 0.30
+MATCH_THRESHOLD: float = 0.25
 
 # Event temporal conditions (seconds)
 MATCH_MIN_DURATION_SEC: float = 1.0
