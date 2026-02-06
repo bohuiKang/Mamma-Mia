@@ -7,8 +7,8 @@ export interface CCTVCamera {
   lng?: number;
   x_pos?: number; // 0-100 percentage
   y_pos?: number; // 0-100 percentage
-  location_name?: string;
-  stream_url?: string;
+  location?: string;
+  cctv_url?: string;
   status: "online" | "offline" | "maintenance";
   is_active?: boolean;
 }

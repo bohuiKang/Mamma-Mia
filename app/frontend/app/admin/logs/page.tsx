@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
-import { Search, Filter, Download, Clock, Loader2 } from "lucide-react";
+import { Search, Clock, Loader2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import api from "@/lib/api";
@@ -20,6 +20,7 @@ interface AuditLog {
     resource_id: string;
     details: string;
     created_at: string;
+    status?: string; // [피드백 반영 예시] 백엔드에서 상태 필드 추가 고려
 }
 
 export default function AuditLogsPage() {
@@ -27,6 +28,7 @@ export default function AuditLogsPage() {
     const [logs, setLogs] = useState<AuditLog[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
+    const [searchTerm, setSearchTerm] = useState("");
 
     const formatDetail = (detail: string | null) => {
         if (!detail) return "-";
@@ -56,8 +58,18 @@ export default function AuditLogsPage() {
         fetchLogs();
     }, []);
 
-    const getActionStyle = (action: string) => {
-        const type = action.toUpperCase();
+    const getActionStyle = (log: AuditLog) => {
+        const type = log.action_type.toUpperCase();
+        const details = (log.details || "").toLowerCase();
+
+        // [피드백 반영] status 필드가 있다면 우선 체크, 없다면 문자열 검색 수행
+        const isFailed = log.status === "failed" ||
+            (type.includes("LOGIN") && (details.includes("fail") || details.includes("실패") || details.includes("invalid")));
+
+        if (isFailed) {
+            return "bg-red-500/10 text-red-400 border-red-500/20";
+        }
+
         if (type.includes("LOGIN")) return "bg-blue-500/10 text-blue-400 border-blue-500/20";
         if (type.includes("CREATE")) return "bg-emerald-500/10 text-emerald-400 border-emerald-500/20";
         if (type.includes("DELETE")) return "bg-red-500/10 text-red-400 border-red-500/20";
@@ -65,6 +77,19 @@ export default function AuditLogsPage() {
         if (type.includes("SEARCH")) return "bg-orange-500/10 text-orange-400 border-orange-500/20";
         return "bg-slate-500/10 text-slate-400 border-slate-500/20";
     };
+
+    /**
+     * [피드백 반영] useMemo를 활용한 검색 필터링 최적화
+     */
+    const filteredLogs = useMemo(() => {
+        const searchLower = searchTerm.toLowerCase();
+        return logs.filter(log =>
+            (log.user_name || "").toLowerCase().includes(searchLower) ||
+            log.action_type.toLowerCase().includes(searchLower) ||
+            (log.resource || "").toLowerCase().includes(searchLower) ||
+            (log.details || "").toLowerCase().includes(searchLower)
+        );
+    }, [logs, searchTerm]);
 
     return (
         <div className="p-8 h-full overflow-y-auto bg-slate-950 text-slate-100 selection:bg-orange-500/30">
@@ -74,8 +99,12 @@ export default function AuditLogsPage() {
                         <h1 className="text-3xl font-bold tracking-tight text-white">로그 관리</h1>
                         <p className="text-slate-400 mt-1">시스템에서 발생한 모든 보안 및 작업 로그를 모니터링합니다.</p>
                     </div>
-                    <Button variant="outline" className="border-slate-800 hover:bg-slate-800 gap-2 rounded-2xl h-11 px-6 transition-all" onClick={fetchLogs}>
-                        <Clock className="w-4 h-4" />
+                    <Button
+                        variant="outline"
+                        className="bg-sky-500/40 text-white border-white/10 gap-2 rounded-2xl h-11 px-6 transition-all font-black backdrop-blur-xl shadow-[0_0_20px_rgba(14,165,233,0.3)] hover:border-white hover:bg-sky-500/50 hover:shadow-[0_0_30px_rgba(14,165,233,0.5)] active:scale-95 group"
+                        onClick={fetchLogs}
+                    >
+                        <Clock className="w-4 h-4 group-hover:rotate-180 transition-transform duration-500" />
                         새로고침
                     </Button>
                 </header>
@@ -86,6 +115,8 @@ export default function AuditLogsPage() {
                         <Input
                             placeholder="사용자, 활동 검색..."
                             className="pl-12 bg-slate-900 border-slate-800 rounded-2xl focus:ring-orange-500 py-6 border-white/5 focus:border-orange-500/50 transition-all shadow-inner"
+                            value={searchTerm}
+                            onChange={(e) => setSearchTerm(e.target.value)}
                         />
                     </div>
                 </div>
@@ -113,14 +144,14 @@ export default function AuditLogsPage() {
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
-                                {logs.length === 0 ? (
+                                {filteredLogs.length === 0 ? (
                                     <TableRow>
                                         <TableCell colSpan={5} className="text-center py-20 text-slate-600 font-bold uppercase tracking-widest text-xs">
-                                            No activity logs found
+                                            {searchTerm ? "검색 결과가 없습니다" : "No activity logs found"}
                                         </TableCell>
                                     </TableRow>
                                 ) : (
-                                    logs.map((log) => (
+                                    filteredLogs.map((log) => (
                                         <TableRow key={log.id} className="border-white/5 hover:bg-white/[0.02] transition-colors group">
                                             <TableCell className="text-slate-400 pl-10">
                                                 <div className="flex items-center gap-3">
@@ -149,7 +180,7 @@ export default function AuditLogsPage() {
                                             <TableCell>
                                                 <Badge className={cn(
                                                     "px-3 py-1 rounded-full border shadow-sm font-bold text-[10px] uppercase tracking-wider",
-                                                    getActionStyle(log.action_type)
+                                                    getActionStyle(log)
                                                 )}>
                                                     {log.action_type}
                                                 </Badge>
@@ -167,7 +198,7 @@ export default function AuditLogsPage() {
                         </Table>
                     )}
                 </div>
-            </div >
-        </div >
+            </div>
+        </div>
     );
 }

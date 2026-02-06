@@ -4,6 +4,7 @@ import os
 import signal
 import time
 from typing import Dict, Tuple, Optional
+from pathlib import Path
 
 import gi
 gi.require_version("Gst", "1.0")
@@ -11,7 +12,7 @@ gi.require_version("GLib", "2.0")
 from gi.repository import Gst, GLib
 
 from fw_config import Config
-from fw_db.schema import init_db
+from fw_db.schema import init_db, open_db
 from fw_db.repo import SegmentRepo
 from gst.pipelines import build_record_pipeline, resolve_mode
 from maintenance.cleanup import enforce_retention, enforce_disk_safety
@@ -29,9 +30,9 @@ class Recorder:
         self.session_dir = os.path.join(cfg.root_dir, self.session_name)
         os.makedirs(self.session_dir, exist_ok=True)
 
-        # DB 생성 
-        self.db_path = os.path.join(cfg.root_dir, "metadata.sqlite3")
-        conn = init_db(self.db_path)
+        # DB 생성 또는 connect
+        self.db_path = str((Path(__file__).resolve().parents[2] / "instance" / "edge_system.db"))
+        conn = open_db(self.db_path)
         # REPO 준비
         self.repo = SegmentRepo(conn)
         

@@ -27,8 +27,8 @@ export default function CCTVManagementPage() {
     const [formData, setFormData] = useState({
         cctv_id: "",
         label: "",
-        location_name: "",
-        stream_url: "",
+        location: "",
+        cctv_url: "",
         x_pos: 50,
         y_pos: 50,
         is_active: true,
@@ -46,8 +46,8 @@ export default function CCTVManagementPage() {
                 id: item.cctv_id,
                 db_id: item.id,
                 label: item.label || "",
-                location_name: item.location_name,
-                stream_url: item.stream_url,
+                location: item.location,
+                cctv_url: item.cctv_url,
                 x_pos: item.x_pos,
                 y_pos: item.y_pos,
                 status: item.status,
@@ -70,8 +70,8 @@ export default function CCTVManagementPage() {
             setFormData({
                 cctv_id: cctv.id || "",
                 label: cctv.label || "",
-                location_name: cctv.location_name || "",
-                stream_url: (cctv as any).stream_url || "",
+                location: cctv.location || "",
+                cctv_url: (cctv as any).cctv_url || "",
                 x_pos: cctv.x_pos || 50,
                 y_pos: cctv.y_pos || 50,
                 is_active: cctv.is_active ?? true,
@@ -83,8 +83,8 @@ export default function CCTVManagementPage() {
             setFormData({
                 cctv_id: "",
                 label: "",
-                location_name: "",
-                stream_url: "",
+                location: "",
+                cctv_url: "",
                 x_pos: 50,
                 y_pos: 50,
                 is_active: true,
@@ -113,13 +113,15 @@ export default function CCTVManagementPage() {
         return { scale, offsetX, offsetY };
     }, [imgDims]);
 
-    const posToPixel = useCallback((x_pos: number, y_pos: number) => {
+    const posToPercentage = useCallback((x_pos: number, y_pos: number) => {
         const transform = getCoverTransform();
-        if (!transform || !imgDims) return { x: 0, y: 0 };
+        if (!transform || !imgDims || !mapRef.current) return null;
+        const rect = mapRef.current.getBoundingClientRect();
         const { scale, offsetX, offsetY } = transform;
+
         return {
-            x: (x_pos / 100) * imgDims.w * scale + offsetX,
-            y: (y_pos / 100) * imgDims.h * scale + offsetY
+            x: ((x_pos / 100) * imgDims.w * scale + offsetX) / rect.width * 100,
+            y: ((y_pos / 100) * imgDims.h * scale + offsetY) / rect.height * 100
         };
     }, [getCoverTransform, imgDims]);
 
@@ -147,6 +149,20 @@ export default function CCTVManagementPage() {
     };
 
     const handleSubmit = async () => {
+        // [유효성 검증] 필수 필드 체크
+        if (!formData.cctv_id.trim()) {
+            alert("카메라 ID(Device ID)를 입력해주세요.");
+            return;
+        }
+        if (!formData.label.trim()) {
+            alert("표시용 이름(Name)을 입력해주세요.");
+            return;
+        }
+        if (!formData.cctv_url.trim()) {
+            alert("CCTV URL (Edge API) 주소를 입력해주세요.");
+            return;
+        }
+
         try {
             if (isEditing && currentId) {
                 await api.put(`/api/v1/cctv/${currentId}`, formData);
@@ -170,7 +186,7 @@ export default function CCTVManagementPage() {
         }
     };
 
-    const markerPos = posToPixel(formData.x_pos, formData.y_pos);
+    const markerPos = posToPercentage(formData.x_pos, formData.y_pos);
 
     return (
         <div className="p-8 h-full overflow-y-auto bg-slate-950 text-slate-100">
@@ -241,7 +257,7 @@ export default function CCTVManagementPage() {
                                     <TableRow key={camera.id} className="border-slate-800 hover:bg-slate-800/30 transition-colors h-16">
                                         <TableCell className="font-mono text-slate-400 pl-6">{camera.id}</TableCell>
                                         <TableCell className="font-medium">{camera.label}</TableCell>
-                                        <TableCell className="text-slate-400">{camera.location_name || "-"}</TableCell>
+                                        <TableCell className="text-slate-400">{camera.location || "-"}</TableCell>
                                         <TableCell className="text-slate-500 text-xs font-mono">X:{camera.x_pos?.toFixed(1)}% Y:{camera.y_pos?.toFixed(1)}%</TableCell>
                                         <TableCell>
                                             {camera.is_active ? (
@@ -300,12 +316,12 @@ export default function CCTVManagementPage() {
                                         }}
                                     />
 
-                                    {imgDims && (
+                                    {imgDims && markerPos && (
                                         <div
                                             className="absolute w-12 h-12 -ml-6 -mt-12 text-orange-500 pointer-events-none drop-shadow-[0_0_15px_rgba(249,115,22,0.7)]"
                                             style={{
-                                                left: `${markerPos.x}px`,
-                                                top: `${markerPos.y}px`,
+                                                left: `${markerPos.x}%`,
+                                                top: `${markerPos.y}%`,
                                             }}
                                         >
                                             <MapPin className="w-full h-full fill-current drop-shadow-lg" />
@@ -350,20 +366,20 @@ export default function CCTVManagementPage() {
                                         />
                                     </div>
                                     <div className="space-y-2">
-                                        <Label className="text-[11px] text-slate-400 font-bold uppercase tracking-wider ml-1">Location Label</Label>
+                                        <Label className="text-[11px] text-slate-400 font-bold uppercase tracking-wider ml-1">Location</Label>
                                         <Input
-                                            value={formData.location_name || ""}
-                                            onChange={(e) => setFormData({ ...formData, location_name: e.target.value })}
+                                            value={formData.location || ""}
+                                            onChange={(e) => setFormData({ ...formData, location: e.target.value })}
                                             placeholder="북측 분수대 옆"
                                             className="bg-slate-800/80 border-slate-600 focus:border-orange-500 focus:ring-1 focus:ring-orange-500/30 h-12 px-5 rounded-2xl text-sm text-white placeholder:text-slate-500 shadow-inner"
                                         />
                                     </div>
                                     <div className="space-y-2">
-                                        <Label className="text-[11px] text-slate-400 font-bold uppercase tracking-wider ml-1">Stream URL</Label>
+                                        <Label className="text-[11px] text-slate-400 font-bold uppercase tracking-wider ml-1">CCTV URL (Edge API)</Label>
                                         <Input
-                                            value={formData.stream_url || ""}
-                                            onChange={(e) => setFormData({ ...formData, stream_url: e.target.value })}
-                                            placeholder="rtsp://..."
+                                            value={formData.cctv_url || ""}
+                                            onChange={(e) => setFormData({ ...formData, cctv_url: e.target.value })}
+                                            placeholder="http://edge-ip:8001"
                                             className="bg-slate-800/80 border-slate-600 focus:border-orange-500 focus:ring-1 focus:ring-orange-500/30 h-12 px-5 rounded-2xl font-mono text-[13px] text-white placeholder:text-slate-500 shadow-inner"
                                         />
                                     </div>

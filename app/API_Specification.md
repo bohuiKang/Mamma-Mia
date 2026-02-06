@@ -61,7 +61,7 @@ CCTV 장치 및 위치 정보를 관리합니다.
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `GET` | `/` | 운영 중인 전체 CCTV 목록 조회 | 필요 | - | `List[CCTVRead]` |
 | `GET` | `/{db_id}` | 특정 CCTV의 상세 정보 조회 | 필요 | - | `CCTVRead` |
-| `POST` | `/` | 새로운 CCTV 장치 등록 | 필요 | `CCTVCreate` | `CCTVRead` |
+| `POST` | `/` | 새로운 CCTV 장치 등록 (필수: cctv_id, label, cctv_url) | 필요 | `CCTVCreate` | `CCTVRead` |
 | `PUT` | `/{db_id}` | CCTV 정보(위치, URL 등) 수정 | 필요 | `CCTVUpdate` | `CCTVRead` |
 | `DELETE`| `/{db_id}` | 특정 CCTV 정보 삭제 | 필요 | - | `{"message": "..."}` |
 
@@ -89,24 +89,29 @@ CCTV 장치 및 위치 정보를 관리합니다.
 ```json
 {
   "id": 12,
-  "candidate_uuid": "cand-uuid-123",
+  "event_uid": "cand-uuid-123",
   "cctv_id": "CAM-001",
   "seen_at": "2026-01-30T14:20:00",
-  "top_score": 0.95,
-  "cctv": { "name": "북측 광장", "x_pos": 45.0, "y_pos": 60.0 },
-  "images": [{ "image_path": "/storage/candidates/.../img.jpg", "person_uid": "P-101" }],
-  "clips": [{ "clip_path": "/storage/candidates/.../vid.mp4", "duration_sec": 10.0 }]
+  "similarity": 0.95,
+  "edge_score": 0.88,
+  "cameraName": "북측 광장 (CAM-001)",
+  "thumbnailUrl": "/storage/candidates/.../img.jpg",
+  "videoUrl": "/storage/candidates/.../vid.mp4",
+  "duration": 10.0
 }
 ```
 
 **CCTV:**
 ```json
 {
+  "id": 1,
   "cctv_id": "CAM-001",
-  "name": "본관 정문",
-  "location_name": "본관 1층 로비",
+  "label": "본관 정문 CCTV",
+  "location": "본관 1층 로비",
+  "cctv_url": "http://192.168.0.10:8001",
   "x_pos": 12.5,
   "y_pos": 88.0,
+  "is_active": true,
   "status": "online"
 }
 ```
@@ -124,7 +129,7 @@ CCTV 장치 및 위치 정보를 관리합니다.
 
 #### 8. 실시간 알림
 *   **WebSocket (`/ws/{search_id}`)**: 특정 탐색 세션의 실시간 발견 정보를 클라이언트에 브로드캐스트합니다.
-    *   `{"type": "new_candidate", "candidate": {...}}`
+    *   `{"type": "new_candidate", "priority": 1, "candidate": {...}}`
     *   `{"type": "search_complete", "search_id": "..."}`
 
 ---
@@ -132,7 +137,7 @@ CCTV 장치 및 위치 정보를 관리합니다.
 #### 9. Edge 서버 수신 API (Edge Server API)
 이 API는 **웹 백엔드가 각 엣지 서버(CCTV)에 호출**하는 규격입니다.
 
-*   **Endpoint**: `POST /api/v1/edge/search/start`
+*   **Endpoint**: `POST /search`
 *   **인증 (Auth)**: `Authorization: Bearer <auth_token>` (Header 필수)
 *   **요청 데이터 (Body)**:
 ```json
@@ -142,7 +147,8 @@ CCTV 장치 및 위치 정보를 관리합니다.
   "raw_text": "string",        // 자연어 검색 프롬프트
   "search_start_time": "string", // 탐색 범위 시작 시각
   "search_end_time": "string",   // 탐색 범위 종료 시각
-  "cctv_id": "string"          // 해당 엣지의 식별자 (CAM01 등)
+  "cctv_id": "string",         // 해당 엣지의 식별자 (CAM01 등)
+  "extra_metadata": {}         // 추가 탐색 옵션
 }
 ```
 *   **엣지 의무 사항**:

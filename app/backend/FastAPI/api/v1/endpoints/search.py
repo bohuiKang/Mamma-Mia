@@ -11,6 +11,10 @@ import secrets
 import httpx
 from datetime import datetime, timedelta
 from security import get_password_hash, verify_password, hash_token, verify_token_hash
+import logging
+import traceback
+
+logger = logging.getLogger("uvicorn.error")
 
 from database import get_session, engine
 from models import SearchSession, AuditLog, User, Candidate, CandidateImage, CandidateClip, CCTV, RealtimeCandidate
@@ -137,7 +141,7 @@ async def notify_edge_devices(search_id: str, params: SearchStartParams, auth_to
     with SQLSession(engine) as db:
         for cctv_id in params.cctv_ids:
             cctv = db.exec(select(CCTV).where(CCTV.cctv_id == cctv_id)).first()
-            if not cctv or not cctv.edge_url:
+            if not cctv or not cctv.cctv_url:
                 print(f"[Edge Notification] CCTV {cctv_id} skip: URL 없음")
                 continue
             
@@ -145,7 +149,7 @@ async def notify_edge_devices(search_id: str, params: SearchStartParams, auth_to
                 # [Edge API 스펙] 각 엣지별로 해당 카메라 ID만 전송
                 async with httpx.AsyncClient(timeout=5.0) as client:
                     await client.post(
-                        f"{cctv.edge_url}/api/v1/edge/search/start",
+                        f"{cctv.cctv_url}/search",
                         json={
                             "search_id": search_id,
                             "request_time": params.request_time, # 백엔드 요청 시각
@@ -564,9 +568,16 @@ async def get_similar_candidates(db_id: int, db: Session = Depends(get_session),
                 return similar_items
 
             except Exception as e:
-                print(f"[Similarity Search] Vector Search Error: {str(e)}")
-                # 에러 발생 시 로그만 남기고 3번(개발 환경 로직)으로 폴백하도록 함
-                pass
+                logger.error(f"[Similarity Search] Vector Search System Error: {str(e)}", exc_info=True)
+                
+                # 운영 환경에서는 치명적 오류 시 Fallback 하지 않고 에러 반환 (추적 용이성)
+                if ENV == "production":
+                    raise HTTPException(
+                        status_code=500, 
+                        detail="벡터 검색 엔진 오류가 발생했습니다. 시스템 관리자에게 문의하세요."
+                    )
+                # 개발 환경에서는 점수 기반으로 폴백 허용
+                print(f"[Similarity Search] Warning: Vector search failed, falling back to Score Search. Error: {e}")
 
         # 3. 개발 환경 또는 벡터 데이터가 없는 경우: 기본 AI 점수(siglip_score) 순으로 반환
         print(f"[Similarity Search] Falling back to Score Search for {db_id}")
@@ -587,7 +598,6 @@ async def get_similar_candidates(db_id: int, db: Session = Depends(get_session),
         return similar_items
 
     except Exception as e:
-        import traceback
         print(f"[Similarity Search] CRITICAL ERROR: {str(e)}")
         print(traceback.format_exc())
         raise HTTPException(status_code=500, detail=f"백엔드 유사도 검색 중 치명적 오류 발생: {str(e)}")

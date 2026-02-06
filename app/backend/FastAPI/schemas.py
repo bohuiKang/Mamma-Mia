@@ -8,7 +8,8 @@ class CCTVCreate(BaseModel):
     """CCTV 신규 등록 시 사용하는 요청 스키마"""
     cctv_id: str
     label: str
-    location_name: Optional[str] = None
+    location: Optional[str] = None
+    cctv_url: Optional[str] = None
     is_active: bool = True
     x_pos: float = 0.0
     y_pos: float = 0.0
@@ -16,7 +17,8 @@ class CCTVCreate(BaseModel):
 class CCTVUpdate(BaseModel):
     """CCTV 정보 수정 시 사용하는 요청 스키마 (Partial Update 지원)"""
     label: Optional[str] = None
-    location_name: Optional[str] = None
+    location: Optional[str] = None
+    cctv_url: Optional[str] = None
     is_active: Optional[bool] = None
     x_pos: Optional[float] = None
     y_pos: Optional[float] = None
@@ -28,7 +30,8 @@ class CCTVRead(BaseModel):
     id: int
     cctv_id: str
     label: Optional[str] = None
-    location_name: Optional[str] = None
+    location: Optional[str] = None
+    cctv_url: Optional[str] = None
     is_active: bool
     status: str = "online" 
     x_pos: float
@@ -45,6 +48,7 @@ class CCTVRead(BaseModel):
             _cctv_id = getattr(data, "cctv_id", None) if hasattr(data, "cctv_id") else data.get("cctv_id")
             _label = getattr(data, "label", None) if hasattr(data, "label") else data.get("label")
             _location = getattr(data, "location", None) if hasattr(data, "location") else data.get("location")
+            # 폴백: location (DB) -> location (Schema)
             if _location is None and isinstance(data, dict):
                 _location = data.get("location_name")
             
@@ -53,12 +57,14 @@ class CCTVRead(BaseModel):
             
             _x = getattr(data, "x_pos", 0.0) if hasattr(data, "x_pos") else data.get("x_pos", 0.0)
             _y = getattr(data, "y_pos", 0.0) if hasattr(data, "y_pos") else data.get("y_pos", 0.0)
+            _url = getattr(data, "cctv_url", None) if hasattr(data, "cctv_url") else data.get("cctv_url")
             
             return {
                 "id": _id if _id is not None else 0,
                 "cctv_id": _cctv_id if _cctv_id is not None else "UNKNOWN",
-                "label": _label if _label is not None else "알 수 없는 카메라",
-                "location_name": _location if _location is not None else "",
+                "label": _label if _label is not None else "", 
+                "location": _location if _location is not None else "",
+                "cctv_url": _url,
                 "is_active": _is_active,
                 "status": "online" if _is_active else "offline",
                 "x_pos": float(_x) if _x is not None else 0.0,

@@ -73,6 +73,7 @@ def run_once(
         uploader = MockUploader(mode=mode, fail_times=fail_times)
 
     result = uploader.upload_event_dir(uploading_dir, attempts_so_far=attempts)
+    print(f"[upload_result] ok={result.ok} http={result.http_status} type={result.error_type} msg={result.error_message or ''}")
 
     if result.ok:
         mark_attempt(
@@ -131,6 +132,7 @@ def main():
     ap.add_argument("--event_id", type=str, default=None)
 
     args = ap.parse_args()
+    print(f"[run_once] endpoint_arg={args.endpoint!r}")
     upload_root = Path(args.out_root)
 
     if args.enqueue_from_done and args.event_id:

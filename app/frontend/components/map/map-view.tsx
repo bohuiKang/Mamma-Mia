@@ -74,7 +74,7 @@ export function MapView({ className }: MapViewProps) {
    */
   const posToPixel = useCallback((x_pos: number, y_pos: number) => {
     const transform = getCoverTransform();
-    if (!transform || !imgDims) return { x: 0, y: 0 };
+    if (!transform || !imgDims) return null;
     const { scale, offsetX, offsetY } = transform;
     return {
       x: (x_pos / 100) * imgDims.w * scale + offsetX,
@@ -158,37 +158,52 @@ export function MapView({ className }: MapViewProps) {
   /**
    * 클릭 상호작용: 첫 클릭 시 구역 시작, 두 번째 클릭 시 구역 확정 (Two-Click 방식)
    */
-  const handleClick = (e: React.MouseEvent) => {
-    if (!isDrawingMode || isSearching || !mapRef.current || !imgDims) return;
+  /**
+   * 마우스 이벤트 핸들러: 오른쪽 마우스 드래그를 통한 구역 지정
+   */
+  const handleMouseDown = (e: React.MouseEvent) => {
+    // 0: 좌클릭, 1: 휠, 2: 우클릭
+    if (e.button !== 2 || isSearching || !mapRef.current || !imgDims) return;
+
     const rect = mapRef.current.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
     const pos = pixelToPos(x, y);
 
-    if (!isDrawing) {
-      // 그리기 시작: 기존 구역 초기화 및 시작점 설정
-      clearCircles();
-      setIsDrawing(true);
-      setDrawingStart(pos);
-      setCurrentMouse(pos);
-    } else {
-      // 그리기 완료 (두 번째 클릭): 반지름 계산 및 구역 고정
-      const imageRatio = imgDims.w / imgDims.h;
-      const dx = (pos.x - drawingStart!.x) * imageRatio;
-      const dy = pos.y - drawingStart!.y;
-      const radius = Math.sqrt(dx * dx + dy * dy);
+    clearCircles();
+    setIsDrawing(true);
+    setDrawingStart(pos);
+    setCurrentMouse(pos);
+  };
 
-      if (radius > 0.5) {
-        addCircle({
-          id: `circle-${Date.now()}`,
-          center: { lat: drawingStart!.y, lng: drawingStart!.x },
-          radius: radius,
-        });
-      }
-      setIsDrawing(false);
-      setDrawingStart(null);
-      setCurrentMouse(null);
+  const handleMouseUp = (e: React.MouseEvent) => {
+    if (!isDrawing || e.button !== 2 || !imgDims || !drawingStart) {
+      if (isDrawing) setIsDrawing(false);
+      return;
     }
+
+    const rect = mapRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const pos = pixelToPos(x, y);
+
+    const imageRatio = imgDims.w / imgDims.h;
+    const dx = (pos.x - drawingStart.x) * imageRatio;
+    const dy = pos.y - drawingStart.y;
+    const radius = Math.sqrt(dx * dx + dy * dy);
+
+    if (radius > 0.5) {
+      addCircle({
+        id: `circle-${Date.now()}`,
+        center: { lat: drawingStart.y, lng: drawingStart.x },
+        radius: radius,
+      });
+    }
+
+    setIsDrawing(false);
+    setDrawingStart(null);
+    setCurrentMouse(null);
   };
 
   const handleMouseMove = (e: React.MouseEvent) => {
@@ -201,7 +216,7 @@ export function MapView({ className }: MapViewProps) {
 
   const handleMarkerClick = (e: React.MouseEvent, id: string) => {
     e.stopPropagation();
-    if (isDrawingMode || isSearching) return;
+    if (isSearching) return;
 
     // 비활성화된 카메라는 마커 클릭을 통한 수동 선택이 불가능하도록 차단
     const camera = cameras.find(c => c.id === id);
@@ -216,10 +231,12 @@ export function MapView({ className }: MapViewProps) {
         ref={mapRef}
         className={cn(
           "relative w-full h-full overflow-hidden select-none",
-          isDrawingMode && !isSearching && "cursor-crosshair"
+          isDrawing && "cursor-crosshair"
         )}
-        onClick={handleClick}
+        onMouseDown={handleMouseDown}
+        onMouseUp={handleMouseUp}
         onMouseMove={handleMouseMove}
+        onContextMenu={(e) => e.preventDefault()}
       >
         <Image
           src="/map-background.png"
@@ -232,7 +249,8 @@ export function MapView({ className }: MapViewProps) {
 
         {/* 확정된 탐색 구역 표시 */}
         {imgDims && circles.map((circle) => {
-          const center = posToPixel(circle.center.lng, circle.center.lat);
+          const pos = posToPixel(circle.center.lng, circle.center.lat);
+          if (!pos) return null;
           const transform = getCoverTransform();
           const radiusPx = (circle.radius / 100) * (transform?.scale ?? 1) * imgDims.h;
 
@@ -241,8 +259,8 @@ export function MapView({ className }: MapViewProps) {
               key={circle.id}
               className="absolute rounded-full border-2 border-orange-500 bg-orange-500/10 pointer-events-none group shadow-[0_0_30px_rgba(249,115,22,0.1)] ring-1 ring-orange-500/20"
               style={{
-                left: `${center.x}px`,
-                top: `${center.y}px`,
+                left: `${pos.x}px`,
+                top: `${pos.y}px`,
                 width: radiusPx * 2,
                 height: radiusPx * 2,
                 transform: "translate(-50%, -50%)",
@@ -263,6 +281,7 @@ export function MapView({ className }: MapViewProps) {
           (() => {
             const center = posToPixel(drawingStart.x, drawingStart.y);
             const mouse = posToPixel(currentMouse.x, currentMouse.y);
+            if (!center || !mouse) return null;
             const dx = mouse.x - center.x;
             const dy = mouse.y - center.y;
             const radius = Math.sqrt(dx * dx + dy * dy);
@@ -284,7 +303,14 @@ export function MapView({ className }: MapViewProps) {
 
         {/* CCTV 마커 레이어 */}
         {imgDims && cameras.map((camera) => {
+          const transform = getCoverTransform();
           const pixel = posToPixel(camera.x_pos ?? 0, camera.y_pos ?? 0);
+          if (!pixel || !transform) return null;
+
+          // 반응형 안정성을 위해 픽셀을 퍼센트로 변환하여 스타일 적용
+          const pctX = (pixel.x / transform.rect.width) * 100;
+          const pctY = (pixel.y / transform.rect.height) * 100;
+
           const isSelected = selectedCctvIds.includes(camera.id);
           const isOverridden = manualOverrideIds.includes(camera.id);
           const isActive = camera.status === "online";
@@ -299,8 +325,8 @@ export function MapView({ className }: MapViewProps) {
                 isDrawingMode && "pointer-events-none"
               )}
               style={{
-                left: `${pixel.x}px`,
-                top: `${pixel.y}px`,
+                left: `${pctX}%`,
+                top: `${pctY}%`,
                 transform: "translate(-50%, -100%)",
               }}
               onClick={(e) => handleMarkerClick(e, camera.id)}
@@ -322,7 +348,7 @@ export function MapView({ className }: MapViewProps) {
                 )}
               </div>
               <div className="absolute top-full mt-2 px-2 py-1 bg-slate-900/90 backdrop-blur-md rounded border border-white/10 text-[9px] font-black text-white opacity-0 group-hover:opacity-100 transition-opacity whitespace-nowrap shadow-2xl tracking-tighter flex flex-col items-center gap-0.5">
-                <span>{camera.name}</span>
+                <span>{camera.label}</span>
                 {!isActive && <span className="text-[7px] text-red-400 uppercase tracking-tighter">● Disabled</span>}
               </div>
             </div>
@@ -339,15 +365,15 @@ export function MapView({ className }: MapViewProps) {
       </div>
 
       <div className="absolute bottom-10 right-10 flex flex-col items-end gap-4 pointer-events-none select-none">
-        {isDrawingMode && (
-          <div className="px-8 py-4 bg-orange-600 text-white rounded-3xl shadow-[0_20px_50px_rgba(234,88,12,0.4)] flex items-center gap-4 animate-in fade-in slide-in-from-bottom-4 duration-500">
+        {isDrawing && (
+          <div className="px-8 py-4 bg-orange-600/90 backdrop-blur-md text-white rounded-3xl shadow-[0_20px_50px_rgba(234,88,12,0.4)] flex items-center gap-4 animate-in fade-in slide-in-from-bottom-4 duration-500 border border-white/20">
             <div className="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center">
-              <MousePointer2 className="w-5 h-5 fill-current" />
+              <MousePointer2 className="w-5 h-5 fill-current animate-pulse" />
             </div>
             <div className="flex flex-col">
-              <span className="text-[10px] font-bold opacity-70 uppercase tracking-wider">Drawing Mode</span>
+              <span className="text-[10px] font-bold opacity-70 uppercase tracking-widest leading-none mb-1">Area Drawing</span>
               <span className="text-sm font-black uppercase tracking-tight">
-                {isDrawing ? "클릭하여 구역 확정" : "클릭하여 새 구역 시작"}
+                드래그하여 구역 설정 중...
               </span>
             </div>
           </div>
