@@ -142,12 +142,18 @@ export const useSearchStore = create<SearchStore>()(
             }));
             if (mapped.length > 0) {
               set({ cameras: mapped });
+            } else if (process.env.NODE_ENV === 'development') {
+              // API 데이터가 비어있어도 개발 환경이라면 데모 데이터 유지 (초기화 방지)
+              set({ cameras: DEMO_CAMERAS });
             } else {
               set({ cameras: [] });
             }
           }
         } catch (error) {
           console.error("CCTV 목록 로드 실패:", error);
+          if (process.env.NODE_ENV === 'development') {
+            set({ cameras: DEMO_CAMERAS });
+          }
         }
       },
 
