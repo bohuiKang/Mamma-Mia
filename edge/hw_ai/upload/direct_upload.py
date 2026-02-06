@@ -38,6 +38,15 @@ def upload_latest_event_immediate(
     )
 
     r = uploader.upload_event_dir(job_dir, attempts_so_far=0)
+
+    if r.ok:
+        try:
+            import shutil
+            shutil.rmtree(job_dir)
+            print(f"[direct_upload] cleanup ok: {job_dir}")
+        except Exception as e:
+            print(f"[direct_upload] cleanup failed: {job_dir} err={e}")
+
     payload = asdict(r)
     payload["event_dir"] = str(job_dir)
     payload["ok"] = bool(payload.get("ok"))
