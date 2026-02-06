@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Dict, Any, List
 
 import aiofiles
+import aiofiles.os
 import redis.asyncio as redis
 from fastapi import FastAPI, APIRouter, UploadFile, File, Form, HTTPException, Depends, Header, BackgroundTasks
 
@@ -16,8 +17,7 @@ sys.path.append(str(Path(__file__).resolve().parents[1]))
 
 from MA.backend_utils import send_completion_signal
 
-# --- 로깅 설정 ---
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+# --- 로깅 설정 (중앙에서 관리되므로 getLogger만 사용) ---
 logger = logging.getLogger(__name__)
 # 디버그 레벨 로깅을 원할 경우 아래 주석 해제
 # logger.setLevel(logging.DEBUG)
@@ -128,8 +128,8 @@ async def ingest_event(
     except Exception as e:
         logger.error(f"[Ingest:{pk}] Failed to save event data to Redis Hash. Error: {e}")
         try:
-            os.remove(img_save_path)
-            os.remove(vid_save_path)
+            await aiofiles.os.remove(img_save_path)
+            await aiofiles.os.remove(vid_save_path)
         except OSError as E:
             logger.warning(f"[Ingest:{pk}] Rollback of files failed. Error: {E}")
         raise HTTPException(status_code=500, detail="Failed to save event data after saving files.")
@@ -149,8 +149,8 @@ async def ingest_event(
     except Exception as e:
         logger.error(f"[Ingest:{pk}] Failed to add event to Redis Stream. Rolling back. Error: {e}")
         try:
-            os.remove(img_save_path)
-            os.remove(vid_save_path)
+            await aiofiles.os.remove(img_save_path)
+            await aiofiles.os.remove(vid_save_path)
             await r.delete(event_key)
         except OSError as E:
             logger.warning(f"[Ingest:{pk}] Rollback of files and Redis Hash failed. Error: {E}")

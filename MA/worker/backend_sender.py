@@ -4,8 +4,7 @@ import time
 import requests
 from MA.config import settings  # 설정 불러오기
 
-# --- 로깅 설정 ---
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+# --- 로깅 설정 (중앙에서 관리되므로 getLogger만 사용) ---
 logger = logging.getLogger(__name__)
 # 디버그 레벨 로깅을 원할 경우 아래 주석 해제
 # logger.setLevel(logging.DEBUG)
@@ -64,7 +63,7 @@ def send_to_backend(
     backoff_factor = 1.0
     
     backend_base_url = getattr(settings, "BACKEND_URL", "http://localhost:8000")
-    callback_endpoint = getattr(settings, "BACKEND_CALLBACK_ENDPOINT", "/api/v1/ai/callback")
+    callback_endpoint = getattr(settings, "BACKEND_CALLBACK_ENDPOINT", "/api/v1/search/callback")
     target_url = f"{backend_base_url.rstrip('/')}{callback_endpoint}"
 
     logger.debug(f"[Task:{event_uid}] Sending to backend '{target_url}'. Payload:\n{json.dumps(payload, indent=2)}")
@@ -73,7 +72,7 @@ def send_to_backend(
         try:
             resp = requests.post(
                 target_url,
-                data={"json": json.dumps(payload)},
+                data={"data": json.dumps(payload)},
                 files=files,
                 headers=headers,
                 timeout=float(getattr(settings, "BACKEND_TIMEOUT_SEC", 10)),

@@ -19,8 +19,7 @@ from .image_utils import crop_image_from_bytes
 from .backend_sender import send_to_backend
 from MA.backend_utils import send_completion_signal
 
-# --- 로깅 설정 ---
-logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+# --- 로깅 설정 (중앙에서 관리되므로 getLogger만 사용) ---
 logger = logging.getLogger(__name__)
 # 디버그 레벨 로깅을 원할 경우 아래 주석 해제
 # logger.setLevel(logging.DEBUG)
