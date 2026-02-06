@@ -137,7 +137,12 @@ def fetch_search_targets(start_time, end_time):
             # - 시작 시간이 범위 내에 있거나
             # - 삭제되지 않은 데이터여야 함
             segments = (
-            Segment.query.with_entities(Segment.source_path, Segment.meta_json_path)
+            Segment.query.with_entities(
+                Segment.source_path,
+                Segment.meta_json_path,
+                Segment.segment_start_ts_ms,  # 추가
+                Segment.segment_end_ts_ms
+            )
             .filter(
                 Segment.segment_end_ts_ms >= st_ms,
                 Segment.segment_start_ts_ms <= et_ms,
@@ -149,7 +154,12 @@ def fetch_search_targets(start_time, end_time):
 
         # 결과 변환 (이미 필요한 필드만 왔으므로 pop이 필요 없음)
         results = [
-            {"source_path": s.source_path, "meta_json_path": s.meta_json_path} 
+            {
+                "source_path": s.source_path, 
+                "meta_json_path": s.meta_json_path,
+                "start_ms": s.segment_start_ts_ms,
+                "end_ms": s.segment_end_ts_ms
+            } 
             for s in segments
         ]
         
