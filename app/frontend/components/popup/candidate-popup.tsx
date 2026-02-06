@@ -22,6 +22,11 @@ import {
   Minimize2,
   ChevronDown,
   ChevronUp,
+  Share2,
+  Copy,
+  Check,
+  MessageSquare,
+  Smartphone
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { VideoPlayer } from "@/components/video/video-player";
@@ -54,6 +59,10 @@ export function CandidatePopup({
 
   // 왼쪽 정보창 접힘 상태 (원본 후보 선택 시에만 적용)
   const [isInfoFolded, setIsInfoFolded] = useState(true);
+
+  // 공유/확인요청 관련 상태
+  const [isShareOpen, setIsShareOpen] = useState(false);
+  const [isCopied, setIsCopied] = useState(false);
 
   // 지도에 표시할 고유 CCTV 마커 데이터 추출
   const uniqueCctvIds = Array.from(new Set([rootCandidate.cameraId, ...similarList.map(c => c.cameraId)]));
@@ -113,6 +122,28 @@ export function CandidatePopup({
     fetchSimilar();
   }, [rootCandidate.dbId]);
 
+  // 링크 복사 핸들러
+  const handleCopyLink = () => {
+    if (displayedCandidate.videoUrl) {
+      navigator.clipboard.writeText(displayedCandidate.videoUrl);
+      setIsCopied(true);
+      setTimeout(() => setIsCopied(false), 2000);
+    }
+  };
+
+  // 공유 핸들러 (메신저 등)
+  const handleShare = (platform: string) => {
+    const shareUrl = displayedCandidate.videoUrl || "";
+    const message = `[MIA] 확인 요청 메시지입니다.\n카메라: ${displayedCandidate.cameraName}\n시각: ${new Date(displayedCandidate.timestampIso).toLocaleString()}\n영상 링크: ${shareUrl}`;
+
+    if (platform === 'mattermost') {
+      // Mattermost 브라우저/앱 스키마 시도 (실제 연동 시에는 워크스페이스 주소가 필요할 수 있음)
+      window.open(`https://mattermost.com`, '_blank'); // 실제 연동 포인트는 나중에 API나 설정을 통해 확장 가능
+    } else if (platform === 'kakao') {
+      window.open(`https://sharer.kakao.com/talk/friends/picker/link?url=${encodeURIComponent(shareUrl)}`, '_blank');
+    }
+  };
+
   return (
     <Dialog open onOpenChange={() => onClose()}>
       <DialogContent
@@ -126,7 +157,7 @@ export function CandidatePopup({
           }
         }}
         className={cn(
-          "p-0 overflow-hidden bg-slate-950 border-white/10 rounded-[32px] transition-all duration-500 ease-in-out border-none !max-w-none",
+          "p-0 bg-slate-950 border-white/10 rounded-[32px] transition-all duration-500 ease-in-out border-none !max-w-none overflow-y-auto custom-scrollbar",
           isExpanded ? "w-[98vw] h-[98vh]" : "w-[90vw] h-[90vh]"
         )}
       >
@@ -317,23 +348,20 @@ export function CandidatePopup({
                   </span>
                 </div>
               </div>
+            </div>
 
-              {/* 동선 요약 (원본 후보군 선택 시에만 요약 리스트 노출) */}
-              {displayedCandidate.id === rootCandidate.id && (
-                <div className="mt-8">
-                  <p className="text-xs font-bold text-slate-500 uppercase tracking-widest mb-4">
-                    동선 내 검출 카메라 ({new Set(similarList.map(c => c.cameraId)).size})
-                  </p>
-                  <div className="space-y-2">
-                    {Array.from(new Set(similarList.map(c => c.cameraName))).map((name, i) => (
-                      <div key={i} className="flex items-center gap-2 px-3 py-2 bg-white/5 rounded-xl border border-white/5">
-                        <MapPin className="w-3 h-3 text-orange-500/50" />
-                        <span className="text-xs text-slate-300 font-medium">{name}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
+            {/* 확인요청 (공유) 섹션 */}
+            <div className="mt-8 pt-6 border-t border-white/5">
+              <Button
+                onClick={() => setIsShareOpen(true)}
+                className="w-full h-14 bg-sky-500 hover:bg-sky-400 text-white font-black rounded-2xl shadow-lg shadow-sky-500/20 transition-all active:scale-[0.98] group flex items-center justify-center gap-2"
+              >
+                <Share2 className="w-5 h-5 group-hover:rotate-12 transition-transform" />
+                확인 요청 (MMS/공유)
+              </Button>
+              <p className="text-[10px] text-slate-500 mt-3 text-center font-medium leading-relaxed">
+                현장 확인이 필요한 경우 영상을 외부로 공유하거나<br />메신저를 통해 확인 요청을 보낼 수 있습니다.
+              </p>
             </div>
           </div>
 
@@ -351,6 +379,115 @@ export function CandidatePopup({
                 onToggleExpand={() => setIsExpanded(!isExpanded)}
               />
             </div>
+
+
+            {/* 확인요청 / 공유 중앙 팝업 (디자인 변경) */}
+            {isShareOpen && (
+              <div className="absolute inset-0 z-[70] flex items-center justify-center p-6 bg-slate-950/60 backdrop-blur-sm animate-in fade-in duration-300">
+                <div
+                  className="w-full max-w-xl bg-slate-100 dark:bg-slate-800 rounded-[40px] p-10 shadow-[0_30px_100px_rgba(0,0,0,0.6)] border border-white/20 animate-in zoom-in-95 duration-300"
+                >
+                  <div className="space-y-8">
+                    <div className="flex items-center justify-between">
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2 text-sky-600 dark:text-sky-400">
+                          <Share2 className="w-5 h-5" />
+                          <h4 className="text-[12px] font-black uppercase tracking-[0.2em]">Share & Confirm</h4>
+                        </div>
+                        <h3 className="text-3xl font-black text-slate-900 dark:text-white italic tracking-tighter">CONFIRMATION REQUEST</h3>
+                      </div>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() => setIsShareOpen(false)}
+                        className="bg-slate-200 dark:bg-white/5 hover:bg-slate-300 dark:hover:bg-white/10 rounded-2xl w-12 h-12"
+                      >
+                        <X className="w-6 h-6 text-slate-900 dark:text-white" />
+                      </Button>
+                    </div>
+
+                    <div className="space-y-8">
+                      {/* 링크 출력 영역 */}
+                      <div className="space-y-3">
+                        <label className="text-[11px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest pl-1">Video Source URL</label>
+                        <div className="flex gap-2">
+                          <div className="flex-1 bg-white dark:bg-black/40 border border-slate-200 dark:border-white/10 rounded-2xl px-5 py-4 text-slate-600 dark:text-slate-300 font-mono text-xs overflow-hidden shadow-inner">
+                            {/* [수정] 사용자가 URL을 클릭하여 즉시 확인할 수 있도록 하이퍼링크 적용 */}
+                            {displayedCandidate.videoUrl ? (
+                              <a
+                                href={displayedCandidate.videoUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-sky-600 dark:text-sky-400 hover:underline transition-all block truncate"
+                              >
+                                {displayedCandidate.videoUrl}
+                              </a>
+                            ) : (
+                              "URL 정보가 없습니다."
+                            )}
+                          </div>
+                          <Button
+                            onClick={handleCopyLink}
+                            className={cn(
+                              "h-auto px-6 rounded-2xl font-black transition-all shadow-lg",
+                              isCopied
+                                ? "bg-emerald-500 text-white hover:bg-emerald-400"
+                                : "bg-slate-900 text-white dark:bg-white dark:text-slate-900 hover:scale-105"
+                            )}
+                          >
+                            {isCopied ? <Check className="w-5 h-5" /> : <Copy className="w-5 h-5" />}
+                            <span className="ml-2">{isCopied ? "복사완료" : "복사"}</span>
+                          </Button>
+                        </div>
+                      </div>
+
+                      <div className="h-px bg-slate-200 dark:bg-white/10" />
+
+                      {/* 외부 연동 버튼들 */}
+                      <div className="grid grid-cols-3 gap-6">
+                        <button
+                          onClick={() => handleShare('mattermost')}
+                          className="flex flex-col items-center gap-3 group"
+                        >
+                          <div className="w-16 h-16 rounded-[24px] bg-blue-500/10 dark:bg-blue-500/10 border border-blue-500/20 flex items-center justify-center group-hover:bg-blue-500 group-hover:border-blue-500 transition-all duration-300 group-hover:shadow-[0_10px_30px_rgba(59,130,246,0.3)] group-hover:-translate-y-1">
+                            <MessageSquare className="w-7 h-7 text-blue-500 group-hover:text-white transition-colors" />
+                          </div>
+                          <span className="text-[11px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-wider">Mattermost</span>
+                        </button>
+
+                        <button
+                          onClick={() => handleShare('kakao')}
+                          className="flex flex-col items-center gap-3 group"
+                        >
+                          <div className="w-16 h-16 rounded-[24px] bg-yellow-500/10 dark:bg-yellow-500/10 border border-yellow-500/20 flex items-center justify-center group-hover:bg-yellow-400 group-hover:border-yellow-400 transition-all duration-300 group-hover:shadow-[0_10px_30px_rgba(250,204,21,0.3)] group-hover:-translate-y-1">
+                            <Smartphone className="w-7 h-7 text-yellow-600 dark:text-yellow-500 group-hover:text-amber-950 transition-colors" />
+                          </div>
+                          <span className="text-[11px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-wider">KakaoTalk</span>
+                        </button>
+
+                        <button
+                          onClick={() => {
+                            if (navigator.share) {
+                              navigator.share({
+                                title: '[MIA] 확인 요청',
+                                text: `${displayedCandidate.cameraName} 영상 확인 요청`,
+                                url: displayedCandidate.videoUrl
+                              });
+                            }
+                          }}
+                          className="flex flex-col items-center gap-3 group"
+                        >
+                          <div className="w-16 h-16 rounded-[24px] bg-emerald-500/10 dark:bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center group-hover:bg-emerald-500 group-hover:border-emerald-500 transition-all duration-300 group-hover:shadow-[0_10px_30px_rgba(16,185,129,0.3)] group-hover:-translate-y-1">
+                            <Share2 className="w-7 h-7 text-emerald-500 group-hover:text-white transition-colors" />
+                          </div>
+                          <span className="text-[11px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-wider">Others</span>
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* 과거 후보인 경우에만 유사도 결과 섹션(오른쪽 사이드바) 노출 */}

@@ -17,3 +17,10 @@ venv/
 # Misc
 .DS_Store
 .pytest_cache/
+check_env.py
+
+# Docker
+Dockerfile
+docker-compose.yml
+.dockerignore
+docker/

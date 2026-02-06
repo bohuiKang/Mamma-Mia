@@ -234,7 +234,7 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
                                 <History className="w-4 h-4" />
                                 <h2 className="font-bold text-xs uppercase tracking-widest">History Log</h2>
                             </div>
-                            <h3 className="text-3xl font-black text-white tracking-tight">전체 후보군 분석 결과</h3>
+                            <h3 className="text-3xl font-black text-white tracking-tight">과거 후보군 분석 목록</h3>
                         </div>
 
                         <div className="flex items-center gap-4">
