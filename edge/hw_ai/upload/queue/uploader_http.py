@@ -82,10 +82,10 @@ class HttpUploader:
 
             # Base headers (token-based)
             headers: Dict[str, str] = {
-                "Authorization": f"Bearer {self.cfg.token}",
+                "Authorization": self.cfg.token,
+                "auth-key": self.cfg.token,
                 "Idempotency-Key": idem_key,
             }
-
             # NEW: merge caller headers (caller wins -> can override Authorization)
             if self.cfg.extra_headers:
                 headers.update({str(k): str(v) for k, v in self.cfg.extra_headers.items()})
