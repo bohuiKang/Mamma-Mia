@@ -136,24 +136,34 @@ def fetch_search_targets(start_time, end_time):
             # 1. 조건 필터링
             # - 시작 시간이 범위 내에 있거나
             # - 삭제되지 않은 데이터여야 함
-            stmt = (
-                Segment.query.filter(
-                    Segment.segment_end_ts_ms >= st_ms,
-                    Segment.segment_start_ts_ms <= et_ms,
-                    Segment.deleted_at_ms == None
-                )
-                .order_by(Segment.segment_start_ts_ms.asc()) # 시간순 정렬
+            segments = (
+            Segment.query.with_entities(
+                Segment.source_path,
+                Segment.meta_json_path,
+                Segment.segment_start_ts_ms,  # 추가
+                Segment.segment_end_ts_ms
             )
-            
-            segments = stmt.all()
+            .filter(
+                Segment.segment_end_ts_ms >= st_ms,
+                Segment.segment_start_ts_ms <= et_ms,
+                Segment.deleted_at_ms == None
+            )
+            .order_by(Segment.segment_start_ts_ms.asc())
+            .all()
+        )
 
-            results = []
-            for s in segments:
-                item = s.__dict__.copy()
-                item.pop('_sa_instance_state', None)  # 불필요한 내부 필드 제거
-                results.append(item)
-            
-            return results
+        # 결과 변환 (이미 필요한 필드만 왔으므로 pop이 필요 없음)
+        results = [
+            {
+                "source_path": s.source_path, 
+                "meta_json_path": s.meta_json_path,
+                "start_ms": s.segment_start_ts_ms,
+                "end_ms": s.segment_end_ts_ms
+            } 
+            for s in segments
+        ]
+        
+        return results
         
     else:
         print("[SEARCH] Invalid Start time or end time")
@@ -176,8 +186,8 @@ def preprocess_data(search_target, context):
             new_path = infer_video_realtime(RealtimeVideoInferConfig(weights="models/model.pt"), target['source_path'], ctx=context)
                                 
             if new_path:
-                target['meta_json_path'] = new_path
-                print(f"    - 분석 완료: {new_path}")
+                target['meta_json_path'] = new_path['out_path']
+                print(f"    - 분석 완료: {new_path['out_path']}")
             else:
                 print(f"    - 분석 실패. 다음으로 넘어감.")
                                 
@@ -186,8 +196,9 @@ def preprocess_data(search_target, context):
             # 3. 이미 분석된 데이터를 만난 경우
             print(f" -> [{idx}] 이미 분석된 데이터 존재. 최신성 확보됨.")
             needs_yolo_processing = False # 플래그를 꺼서 while문 탈출
-            context.close()
-            return search_target
+
+    context.close()
+    return search_target
 
 
 if __name__ == "__main__":
