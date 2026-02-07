@@ -90,8 +90,10 @@ AI 엔진이 해당 세션의 모든 분석(과거 및 실시간)을 마쳤을 �
 - **Request Body**:
   ```json
   {
-    "search_id": "search-uuid-1234",
-    "complete": true
+    "data": {
+      "search_id": "search-uuid-1234",
+      "cctv_id": "CAM01"
+    }
   }
   ```
 
@@ -130,12 +132,15 @@ AI 엔진이 해당 세션의 모든 분석(과거 및 실시간)을 마쳤을 �
 - **Response**: `List[CandidateRead]` (CCTV 정보 및 이미지, 클립 경로 포함)
 
 ### 5.2 유사 객체(동선) 검색
-- **URL**: `GET /api/v1/search/candidates/similarity/{db_id}`
-- **설명**: 특정 객체 선택 시 메인 AI 엔진에 실시간으로 질의하여 유사한 후보군 리스트를 반환합니다. 
-- **특징**: 
-    - DB의 `person_uid` 필드에 의존하지 않습니다.
-    - 백엔드는 메인 AI로부터 받은 결과를 별도 저장하지 않고 프론트엔드에 전달합니다.
-    - 실시간(Priority 1) 후보군은 유사도 검색 대상에서 제외됩니다.
+- **URL**: `GET /api/v1/search/candidates/similarity/{candidate_id}`
+- **설명**: 특정 후보군과 유사한 객체들의 동선을 백엔드에서 직접 검색하여 반환합니다.
+- **파라미터**: 
+    - `candidate_id` (integer): 기준이 되는 후보군의 데이터베이스 ID
+- **검색 방식**: 
+    - **PostgreSQL + pgvector**를 사용하여 백엔드에서 벡터 유사도 검색을 수행합니다.
+    - **코사인 유사도(cosine distance)** 기반으로 가장 유사한 10개의 후보를 반환합니다.
+    - 벡터 데이터가 없는 경우 `siglip_score` 기준으로 폴백합니다.
+- **응답**: `List[CandidateRead]` (유사도 순으로 정렬된 후보군 리스트)
 
 ---
 

@@ -237,6 +237,10 @@ class SearchCompleteRequest(BaseModel):
     search_id: str          # 종료된 탐색 작업의 고유 ID
     cctv_id: str            # 탐색을 마친 CCTV의 ID
 
+class SearchCompleteWrapper(BaseModel):
+    """AI 엔진이 보내는 'data' 래퍼를 처리하기 위한 스키마"""
+    data: SearchCompleteRequest
+
 # --- 사용자 및 토큰 관련 스키마 ---
 class UserRead(BaseModel):
     """사용자 정보 조회 시 사용하는 응답 스키마"""

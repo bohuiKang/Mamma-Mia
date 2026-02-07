@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect, File, UploadFile, Form, BackgroundTasks, Header
+from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect, File, UploadFile, Form, BackgroundTasks, Header, Body, Request
 from sqlmodel import Session, select
 from typing import List, Optional, Dict
 import os
@@ -9,7 +9,7 @@ import shutil
 import asyncio
 import secrets
 import httpx
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from security import get_password_hash, verify_password, hash_token, verify_token_hash
 import logging
 import traceback
@@ -18,8 +18,11 @@ logger = logging.getLogger("uvicorn.error")
 
 from database import get_session, engine
 from models import SearchSession, AuditLog, User, Candidate, CandidateImage, CandidateClip, CCTV, RealtimeCandidate
-from schemas import SearchSessionRead, SearchCreate, SearchStartRequest, SearchStartParams, AICallbackRequest, CandidateRead, CCTVRead, SearchCompleteRequest
+from schemas import SearchSessionRead, SearchCreate, SearchStartRequest, SearchStartParams, AICallbackRequest, CandidateRead, CCTVRead, SearchCompleteRequest, SearchCompleteWrapper
 from dependencies import get_current_user
+
+import subprocess
+from pathlib import Path
 
 router = APIRouter()
 
@@ -341,16 +344,164 @@ async def stop_search(request: dict, db: Session = Depends(get_session), current
     db.add(AuditLog(user_id=current_user.id, user_name=current_user.username, action_type="SEARCH_STOP", resource="SEARCH", resource_id=search_id, details=f"탐색 중단: {session.raw_text}"))
     db.commit()
 
+# --- 헬퍼 함수: 비디오 최적화 ---
+async def optimize_video_for_web(input_path: str):
+    """
+    비동기 subprocess를 사용하여 영상을 H.264로 변환하고 웹 최적화(faststart)를 수행합니다.
+    Main AI가 avc1(H.264)으로 보내더라도, 스트리밍 효율을 위해 faststart 처리를 권장합니다.
+    """
+    input_path_obj = Path(input_path)
+    output_path = input_path_obj.with_name(f"{input_path_obj.stem}_temp.mp4")
+    
+    try:
+        # 비압축/고속 프리셋 사용, 오디오는 AAC 변환
+        command = [
+            "ffmpeg", "-y", "-i", str(input_path),
+            "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+            "-movflags", "+faststart", # 브라우저에서 버퍼링 없이 즉시 재생 가능하게 함
+            "-c:a", "aac",
+            str(output_path)
+        ]
+        
+        logger.info(f"[Optimize] Starting: {' '.join(command)}")
+        
+        # 비동기 프로세스 실행 (FastAPI 이벤트 루프 차단 방지)
+        process = await asyncio.create_subprocess_exec(
+            *command,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE
+        )
+        stdout, stderr = await process.communicate()
+        
+        if process.returncode == 0:
+            # 변환 성공 시에만 교체 (데이터 유실 방지)
+            if output_path.exists():
+                os.replace(output_path, input_path)
+                logger.info(f"[Optimize] Success: {input_path}")
+                return True
+        else:
+            logger.error(f"[Optimize] FFmpeg failed ({process.returncode}): {stderr.decode()}")
+            return False
+    except Exception as e:
+        logger.error(f"[Optimize] Exception: {str(e)}")
+        if output_path.exists():
+            os.remove(output_path)
+        return False
+
 # --- AI 결과 수신 (콜백) ---
 
+@router.post("/callback/complete", response_model=dict)
+# @router.post("/callback/complete/{test_token}", response_model=dict)
+async def search_complete_callback(
+    request: Request,
+    authorization: str = Header(None), 
+    test_token: Optional[str] = None, 
+    db: Session = Depends(get_session)
+):
+    """
+    메인 AI가 분석 종료를 알리는 콜백입니다. 
+    가장 유연한 처리를 위해 본문을 직접 파싱합니다.
+    """
+    try:
+        body = await request.json()
+    except:
+        raise HTTPException(status_code=400, detail="Invalid JSON body")
+
+    # data 래퍼가 있는 경우와 없는 경우 모두 대응
+    data = body.get("data", body)
+    search_id = data.get("search_id")
+    cctv_id = data.get("cctv_id")
+
+    if not search_id or not cctv_id:
+        logger.error(f"[Complete Callback] Payload missing fields: {body}")
+        raise HTTPException(status_code=422, detail="search_id and cctv_id are required")
+
+    # 1. 인증 확인
+    token = None
+    if authorization and authorization.startswith("Bearer "):
+        token = authorization.split(" ")[1]
+    elif test_token:
+        token = test_token
+
+    ENV = os.getenv("ENV", "development").lower()
+    DEV_BYPASS_TOKEN = "mia-debug-token-2026"
+
+    if not token:
+        if ENV == "development":
+            token = DEV_BYPASS_TOKEN
+        else:
+            raise HTTPException(status_code=401, detail="Missing Authorization header")
+
+    session = db.exec(select(SearchSession).where(SearchSession.search_id == search_id)).first()
+    if not session: 
+        logger.error(f"[Complete Callback] Session not found: {search_id}")
+        raise HTTPException(status_code=404, detail="세션 없음")
+    
+    # [보안 강화] 해시 검증
+    if not (ENV == "development" and token == DEV_BYPASS_TOKEN):
+        if not verify_token_hash(token, session.auth_token_hash):
+            raise HTTPException(status_code=403, detail="잘못된 인증 토큰입니다.")
+        
+        # [수정] naive datetime 비교 시 발생할 수 있는 TypeError 방지
+        current_now = datetime.now(timezone.utc)
+        expires_at = session.token_expires_at
+        if expires_at and expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+            
+        if expires_at and current_now > expires_at:
+            raise HTTPException(status_code=403, detail="인증 토큰이 만료되었습니다. (TTL 초과)")
+
+    # [CCTV별 종료 상태 관리 - 레이스 컨디션 해결] 
+    # [피드백 반영] 여러 엣지에서 동시 콜백 시 데이터 유실을 막기 위해 
+    # 리스트를 메모리로 읽지 않고 DB 레벨에서 원자적(Atomic)으로 업데이트합니다.
+    from sqlalchemy import text
+    db.execute(
+        text("""
+            UPDATE search_sessions 
+            SET completed_cctvs = CASE 
+                WHEN completed_cctvs IS NULL THEN jsonb_build_array(:cctv_id)
+                WHEN NOT (completed_cctvs @> jsonb_build_array(:cctv_id)) THEN completed_cctvs || jsonb_build_array(:cctv_id)
+                ELSE completed_cctvs
+            END
+            WHERE search_id = :search_id
+        """),
+        {"cctv_id": cctv_id, "search_id": search_id}
+    )
+    db.commit()
+    db.refresh(session)
+    completed_list = session.completed_cctvs or []
+
+    # 2. 모든 CCTV가 탐색을 마쳤는지 확인
+    # 처음 탐색을 시작할 때 지정한 CCTV 목록(target_cctvs)과 현재까지 완료 신호를 보낸 목록을 비교합니다.
+    target_cctvs = set(session.cctvs) if session.cctvs else set()
+    completed_set = set(completed_list)
+
+    # 모든 대상 CCTV가 완료 신호를 보냈다면 프론트엔드에 최종 종료 신호 전송
+    if target_cctvs and target_cctvs.issubset(completed_set):
+        await manager.broadcast({
+            "type": "search_complete", 
+            "search_id": search_id
+        }, search_id=search_id)
+        return {
+            "message": "All CCTVs completed", 
+            "search_id": search_id
+        }
+    
+    return {
+        "message": f"CCTV {cctv_id} completed", 
+        "search_id": search_id,
+        "progress": f"{len(completed_set)}/{len(target_cctvs)}"
+    }
+
 @router.post("/callback", response_model=dict)
-@router.post("/callback/{test_token}", response_model=dict)
+# @router.post("/callback/{test_token}", response_model=dict)
 async def ai_callback(
     data: str = Form(...), 
     thumbnail_image: Optional[UploadFile] = File(None), 
     clip_video: Optional[UploadFile] = File(None), 
     authorization: str = Header(None),
     test_token: Optional[str] = None,
+    background_tasks: BackgroundTasks = BackgroundTasks(),
     db: Session = Depends(get_session)
 ):
     """ Main AI로부터 정제/검증된 분석 결과를 수신하는 콜백 엔드포인트입니다. """
@@ -384,7 +535,14 @@ async def ai_callback(
     if not (ENV == "development" and token == DEV_BYPASS_TOKEN):
         if not verify_token_hash(token, session.auth_token_hash):
             raise HTTPException(status_code=403, detail="잘못된 인증 토큰입니다.")
-        if session.token_expires_at and datetime.now() > session.token_expires_at:
+            
+        # [수정] naive datetime 비교 시 발생할 수 있는 TypeError 방지
+        current_now = datetime.now(timezone.utc)
+        expires_at = session.token_expires_at
+        if expires_at and expires_at.tzinfo is None:
+            expires_at = expires_at.replace(tzinfo=timezone.utc)
+
+        if expires_at and current_now > expires_at:
             raise HTTPException(status_code=403, detail="인증 토큰이 만료되었습니다. (TTL 초과)")
 
     # [피드백 반영] 문자열 cctv_id를 통해 실제 DB의 CCTV 객체(PK) 조회
@@ -417,6 +575,9 @@ async def ai_callback(
         async with await anyio.open_file(file_path, "wb") as f:
             await f.write(await clip_video.read())
         logger.info(f"[Callback] Clip saved: {file_path}")
+        
+        # [추가] 브라우저 재생 호환성 및 스트리밍 성능을 위해 백그라운드에서 최적화 수행
+        background_tasks.add_task(optimize_video_for_web, file_path)
     else:
         logger.warning(f"[Callback] No clip_video received for {cb.event_uid}")
 
@@ -476,79 +637,7 @@ async def ai_callback(
     }, search_id=cb.search_id) # 대상 세션 지정
     return {"message": "Recorded", "id": entry.id}
 
-@router.post("/callback/complete", response_model=dict)
-@router.post("/callback/complete/{test_token}", response_model=dict)
-async def search_complete_callback(cb: SearchCompleteRequest, authorization: str = Header(None), test_token: Optional[str] = None, db: Session = Depends(get_session)):
-    """
-    메인 AI가 특정 탐색 세션의 분석 종료를 알리는 콜백 API입니다.
-    """
-    # 1. 인증 확인
-    token = None
-    if authorization and authorization.startswith("Bearer "):
-        token = authorization.split(" ")[1]
-    elif test_token:
-        token = test_token
 
-    ENV = os.getenv("ENV", "development").lower()
-    DEV_BYPASS_TOKEN = "mia-debug-token-2026"
-
-    if not token:
-        if ENV == "development":
-            token = DEV_BYPASS_TOKEN
-        else:
-            raise HTTPException(status_code=401, detail="Missing Authorization header")
-
-    session = db.exec(select(SearchSession).where(SearchSession.search_id == cb.search_id)).first()
-    if not session: raise HTTPException(status_code=404, detail="세션 없음")
-    
-    # [보안 강화] 해시 검증
-    if not (ENV == "development" and token == DEV_BYPASS_TOKEN):
-        if not verify_token_hash(token, session.auth_token_hash):
-            raise HTTPException(status_code=403, detail="Invalid auth token")
-        if session.token_expires_at and datetime.now() > session.token_expires_at:
-            raise HTTPException(status_code=403, detail="Auth token expired")
-
-    # [CCTV별 종료 상태 관리 - 레이스 컨디션 해결] 
-    # [피드백 반영] 여러 엣지에서 동시 콜백 시 데이터 유실을 막기 위해 
-    # 리스트를 메모리로 읽지 않고 DB 레벨에서 원자적(Atomic)으로 업데이트합니다.
-    from sqlalchemy import text
-    db.execute(
-        text("""
-            UPDATE search_sessions 
-            SET completed_cctvs = CASE 
-                WHEN completed_cctvs IS NULL THEN jsonb_build_array(:cctv_id)
-                WHEN NOT (completed_cctvs @> jsonb_build_array(:cctv_id)) THEN completed_cctvs || jsonb_build_array(:cctv_id)
-                ELSE completed_cctvs
-            END
-            WHERE search_id = :search_id
-        """),
-        {"cctv_id": cb.cctv_id, "search_id": cb.search_id}
-    )
-    db.commit()
-    db.refresh(session)
-    completed_list = session.completed_cctvs or []
-
-    # 2. 모든 CCTV가 탐색을 마쳤는지 확인
-    # 처음 탐색을 시작할 때 지정한 CCTV 목록(target_cctvs)과 현재까지 완료 신호를 보낸 목록을 비교합니다.
-    target_cctvs = set(session.cctvs) if session.cctvs else set()
-    completed_set = set(completed_list)
-
-    # 모든 대상 CCTV가 완료 신호를 보냈다면 프론트엔드에 최종 종료 신호 전송
-    if target_cctvs and target_cctvs.issubset(completed_set):
-        await manager.broadcast({
-            "type": "search_complete", 
-            "search_id": cb.search_id
-        }, search_id=cb.search_id)
-        return {
-            "message": "All CCTVs completed. Search completion broadcasted.", 
-            "search_id": cb.search_id,
-            "completed_count": len(completed_set)
-        }
-    
-    return {
-        "message": f"CCTV {cb.cctv_id} completed. Progress: {len(completed_set)}/{len(target_cctvs)}", 
-        "search_id": cb.search_id
-    }
 
 # --- 결과 조회 API ---
 
@@ -572,28 +661,29 @@ async def list_candidates(search_id: str, db: Session = Depends(get_session), cu
     ).unique().all()
     return candidates
 
-@router.get("/candidates/similarity/{db_id}", response_model=List[CandidateRead])
-async def get_similar_candidates(db_id: int, db: Session = Depends(get_session), current_user: User = Depends(get_current_user)):
+@router.get("/candidates/similarity/{candidate_id}", response_model=List[CandidateRead])
+async def get_similar_candidates(candidate_id: int, db: Session = Depends(get_session), current_user: User = Depends(get_current_user)):
     """
-    [Main AI 연동] 특정 후보군과 유사한 객체들의 동선을 조회합니다.
-    - 운영 환경(production): 외부 AI 엔진에 실시간 질의하여 결과 중계
-    - 개발 환경(development): DB 내 데이터를 활용한 Mock 데이터 반환 (프론트/백엔드 인터페이스 확인용)
+    [백엔드 벡터 검색] 특정 후보군과 유사한 객체들의 동선을 조회합니다.
+    - PostgreSQL + pgvector를 사용하여 백엔드에서 직접 유사도 검색을 수행합니다.
+    - 코사인 유사도(cosine distance) 기반으로 가장 유사한 10개의 후보를 반환합니다.
+    - 벡터 데이터가 없는 경우 siglip_score 기준으로 폴백합니다.
     """
     try:
         import httpx
         ENV = os.getenv("ENV", "development").lower()
         MAIN_AI_URL = os.getenv("MAIN_AI_URL", "http://localhost:5000")
         
-        print(f"[Similarity Search] Start for ID: {db_id}, ENV: {ENV}")
+        print(f"[Similarity Search] Start for ID: {candidate_id}, ENV: {ENV}")
 
         # 1. 기준 후보군 확인 (과거 또는 실시간 테이블에서 검색)
-        candidate = db.get(Candidate, db_id)
+        candidate = db.get(Candidate, candidate_id)
         if not candidate:
-            candidate = db.get(RealtimeCandidate, db_id)
+            candidate = db.get(RealtimeCandidate, candidate_id)
             
         if not candidate:
-            print(f"[Similarity Search] Candidate {db_id} not found.")
-            raise HTTPException(status_code=404, detail="기준 후보군을 찾을 수 없습니다. (ID: {})".format(db_id))
+            print(f"[Similarity Search] Candidate {candidate_id} not found.")
+            raise HTTPException(status_code=404, detail="기준 후보군을 찾을 수 없습니다. (ID: {})".format(candidate_id))
 
         print(f"[Similarity Search] Found candidate: {candidate.event_uid}, Session: {candidate.search_session_id}")
 
@@ -602,16 +692,18 @@ async def get_similar_candidates(db_id: int, db: Session = Depends(get_session),
         embedding = getattr(candidate, "embedding", None)
         
         if embedding is not None:
-            print(f"[Similarity Search] Using Vector Search for {db_id}")
+            print(f"[Similarity Search] Using Vector Search for {candidate_id}")
             try:
                 from sqlalchemy.orm import selectinload, joinedload
                 
                 # pgvector의 cosine distance (<=>) 연산자를 사용하여 유사한 순서로 조회
+                # - <-> : L2 Distance (Euclidean)
+                # - <=> : Cosine Distance (방향 유사도)
                 # 거리가 작을수록 유사도가 높음
                 statement = (
                     select(Candidate)
                     .where(Candidate.search_session_id == candidate.search_session_id)
-                    .where(Candidate.id != db_id) # 자기 자신 제외
+                    .where(Candidate.id != candidate_id) # 자기 자신 제외
                     .options(
                         selectinload(Candidate.images), 
                         selectinload(Candidate.clips),
@@ -638,12 +730,12 @@ async def get_similar_candidates(db_id: int, db: Session = Depends(get_session),
                 print(f"[Similarity Search] Warning: Vector search failed, falling back to Score Search. Error: {e}")
 
         # 3. 개발 환경 또는 벡터 데이터가 없는 경우: 기본 AI 점수(siglip_score) 순으로 반환
-        print(f"[Similarity Search] Falling back to Score Search for {db_id}")
+        print(f"[Similarity Search] Falling back to Score Search for {candidate_id}")
         from sqlalchemy.orm import selectinload, joinedload
         similar_items = db.exec(
             select(Candidate)
             .where(Candidate.search_session_id == candidate.search_session_id)
-            .where(Candidate.id != db_id) # 자기 자신 제외
+            .where(Candidate.id != candidate_id) # 자기 자신 제외
             .options(
                 selectinload(Candidate.images), 
                 selectinload(Candidate.clips),
