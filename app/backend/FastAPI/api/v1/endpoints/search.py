@@ -7,6 +7,14 @@ import anyio
 import json
 import shutil
 import asyncio
+from pathlib import Path
+
+# [피드백 반영] 서버 자원 보호를 위한 동시 비디오 최적화 작업 제한 (CPU/IO 부하 방지)
+# 세마포어를 사용하여 동시에 실행되는 ffmpeg 프로세스 수를 제한합니다.
+MAX_CONCURRENT_OPTIMIZATION = 2
+optimization_semaphore = asyncio.Semaphore(MAX_CONCURRENT_OPTIMIZATION)
+# 진행 중인 작업을 추적하여 중복 실행 방지
+active_optimizations = set()
 import secrets
 import httpx
 from datetime import datetime, timedelta, timezone
@@ -348,45 +356,56 @@ async def stop_search(request: dict, db: Session = Depends(get_session), current
 async def optimize_video_for_web(input_path: str):
     """
     비동기 subprocess를 사용하여 영상을 H.264로 변환하고 웹 최적화(faststart)를 수행합니다.
-    Main AI가 avc1(H.264)으로 보내더라도, 스트리밍 효율을 위해 faststart 처리를 권장합니다.
+    [피드백 반영] 세마포어를 사용하여 동시 실행 수를 제한하고 자원 고갈을 방지합니다.
     """
-    input_path_obj = Path(input_path)
-    output_path = input_path_obj.with_name(f"{input_path_obj.stem}_temp.mp4")
-    
-    try:
-        # 비압축/고속 프리셋 사용, 오디오는 AAC 변환
-        command = [
-            "ffmpeg", "-y", "-i", str(input_path),
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-            "-movflags", "+faststart", # 브라우저에서 버퍼링 없이 즉시 재생 가능하게 함
-            "-c:a", "aac",
-            str(output_path)
-        ]
-        
-        logger.info(f"[Optimize] Starting: {' '.join(command)}")
-        
-        # 비동기 프로세스 실행 (FastAPI 이벤트 루프 차단 방지)
-        process = await asyncio.create_subprocess_exec(
-            *command,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
-        stdout, stderr = await process.communicate()
-        
-        if process.returncode == 0:
-            # 변환 성공 시에만 교체 (데이터 유실 방지)
-            if output_path.exists():
-                os.replace(output_path, input_path)
-                logger.info(f"[Optimize] Success: {input_path}")
-                return True
-        else:
-            logger.error(f"[Optimize] FFmpeg failed ({process.returncode}): {stderr.decode()}")
-            return False
-    except Exception as e:
-        logger.error(f"[Optimize] Exception: {str(e)}")
-        if output_path.exists():
-            os.remove(output_path)
+    if input_path in active_optimizations:
+        logger.info(f"[Optimize] Task already in progress for: {input_path}")
         return False
+    
+    active_optimizations.add(input_path)
+    
+    async with optimization_semaphore:
+        input_path_obj = Path(input_path)
+        output_path = input_path_obj.with_name(f"{input_path_obj.stem}_temp.mp4")
+        
+        try:
+            # [보안 및 안정성 강화] ffmpeg 실행 파일의 절대 경로를 조회하여 사용합니다.
+            ffmpeg_path = shutil.which("ffmpeg") or "ffmpeg"
+            command = [
+                ffmpeg_path, "-y", "-i", str(input_path),
+                "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+                "-movflags", "+faststart", # 브라우저에서 버퍼링 없이 즉시 재생 가능하게 함
+                "-c:a", "aac",
+                str(output_path)
+            ]
+            
+            logger.info(f"[Optimize] Starting (Concurrent limit active): {' '.join(command)}")
+            
+            # 비동기 프로세스 실행 (FastAPI 이벤트 루프 차단 방지)
+            process = await asyncio.create_subprocess_exec(
+                *command,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE
+            )
+            stdout, stderr = await process.communicate()
+            
+            if process.returncode == 0:
+                # 변환 성공 시에만 교체 (데이터 유실 방지)
+                if output_path.exists():
+                    os.replace(output_path, input_path)
+                    logger.info(f"[Optimize] Success: {input_path}")
+                    return True
+            else:
+                logger.error(f"[Optimize] FFmpeg failed ({process.returncode}): {stderr.decode()}")
+                return False
+        except Exception as e:
+            logger.error(f"[Optimize] Exception: {str(e)}")
+            if output_path.exists():
+                os.remove(output_path)
+            return False
+        finally:
+            # 작업 완료 후(성공/실패 무관) 추적 목록에서 제거
+            active_optimizations.discard(input_path)
 
 # --- AI 결과 수신 (콜백) ---
 
@@ -629,7 +648,7 @@ async def ai_callback(
             "cameraId": cb.cctv_id, 
             "cameraName": cctv_record.label if cctv_record else cb.cctv_id,
             "seen_at": discovery_time.isoformat(), 
-            "similarity": cb.siglip_score if cb.priority == 2 else 0, 
+            "similarity": cb.siglip_score, 
             "thumbnailUrl": img_web, 
             "videoUrl": vid_web, 
             "duration": dur

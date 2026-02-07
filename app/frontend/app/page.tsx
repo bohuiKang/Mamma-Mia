@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { RealtimeNotification } from "@/components/ui/realtime-notification";
 
 export default function HomePage() {
-  const { isSearching, realtimeCandidates } = useSearchStore();
+  const { isSearching, realtimeCandidates, currentSearchId } = useSearchStore();
   const [notification, setNotification] = useState<string | null>(null);
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
   const router = useRouter();
@@ -39,44 +39,50 @@ export default function HomePage() {
   }, []);
 
   return (
-    <main className="flex h-screen w-full overflow-hidden bg-[#020617]">
+    <main className="relative h-screen w-full overflow-hidden bg-[#020617]">
+      {/* Map as Background */}
+      <div className="absolute inset-0 z-0">
+        <MapView />
+      </div>
+
       <SearchSidebar
         isCollapsed={isSidebarCollapsed}
         onToggleCollapse={() => setIsSidebarCollapsed(!isSidebarCollapsed)}
       />
 
-      <div className="flex-1 relative">
-        <MapView />
+      {/* Overlay UI elements */}
+      <div className="absolute inset-0 pointer-events-none z-10">
+        <div className="relative h-full w-full">
+          <RealtimeNotification
+            message={notification}
+            onClose={handleCloseNotification}
+            icon="bell"
+          />
 
-        <RealtimeNotification
-          message={notification}
-          onClose={handleCloseNotification}
-          icon="bell"
-        />
-
-        {isSearching && (
-          <div className="absolute bottom-8 left-8 flex flex-col gap-4">
-            <div className="flex items-center gap-4 px-6 py-4 bg-slate-900/80 backdrop-blur-xl rounded-[24px] border border-white/10 shadow-2xl">
-              <span className="relative flex h-4 w-4">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-orange-500 opacity-75" />
-                <span className="relative inline-flex rounded-full h-4 w-4 bg-orange-500" />
-              </span>
-              <div className="flex flex-col">
-                <span className="text-sm font-bold text-white">AI 탐색 가동 중</span>
-                <span className="text-[11px] text-slate-400 font-medium">
-                  실시간 후보 탐지: {realtimeCandidates.length}건
+          {isSearching && (
+            <div className="absolute bottom-8 left-8 flex flex-col gap-4 pointer-events-auto">
+              <div className="flex items-center gap-4 px-6 py-4 bg-slate-900/80 backdrop-blur-xl rounded-[24px] border border-white/10 shadow-2xl">
+                <span className="relative flex h-4 w-4">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-orange-500 opacity-75" />
+                  <span className="relative inline-flex rounded-full h-4 w-4 bg-orange-500" />
                 </span>
+                <div className="flex flex-col">
+                  <span className="text-sm font-bold text-white">AI 탐색 가동 중</span>
+                  <span className="text-[11px] text-slate-400 font-medium">
+                    실시간 후보 탐지: {realtimeCandidates.length}건
+                  </span>
+                </div>
               </div>
-            </div>
 
-            <Button
-              onClick={() => router.push("/results")}
-              className="bg-orange-500 hover:bg-orange-600 text-white font-bold h-14 rounded-[20px] shadow-xl shadow-orange-500/30 px-8 transition-all hover:scale-[1.02] active:scale-[0.98] border border-orange-400/20"
-            >
-              탐색 결과 화면으로 돌아가기
-            </Button>
-          </div>
-        )}
+              <Button
+                onClick={() => router.push(`/results/${currentSearchId || "current"}`)}
+                className="bg-orange-500 hover:bg-orange-600 text-white font-bold h-14 rounded-[20px] shadow-xl shadow-orange-500/30 px-8 transition-all hover:scale-[1.02] active:scale-[0.98] border border-orange-400/20"
+              >
+                탐색 결과 화면으로 돌아가기
+              </Button>
+            </div>
+          )}
+        </div>
       </div>
     </main>
   );

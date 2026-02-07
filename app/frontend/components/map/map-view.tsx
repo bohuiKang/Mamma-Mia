@@ -152,6 +152,19 @@ export function MapView({ className }: MapViewProps) {
     }).map(c => c.id);
 
     const combinedIds = Array.from(new Set([...finalIds, ...camsInDrawingCircle]));
+
+    // [추가] CLEAR 버튼 클릭 시 지도의 모든 선택을 해제하기 위해 manualOverrideIds를 현재 원 내부 카메라들로 채웁니다.
+    // XOR 로직이므로 (원 안=true) XOR (오버라이드=true) => (최종 선택=false) 가 됩니다.
+    const _shouldClearMapSelection = useSearchStore.getState()._shouldClearMapSelection;
+    if (_shouldClearMapSelection) {
+      useSearchStore.setState({
+        manualOverrideIds: camsInCircles,
+        selectedCctvIds: [],
+        _shouldClearMapSelection: false
+      });
+      return;
+    }
+
     setSelectedCctvIds(combinedIds);
   }, [circles, manualOverrideIds, cameras, getCamerasInCircles, setSelectedCctvIds, camsInDrawingCircle]);
 
