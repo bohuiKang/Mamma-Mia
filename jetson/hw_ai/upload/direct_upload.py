@@ -15,6 +15,7 @@ def upload_latest_event_immediate(
     endpoint: str,
     token: str,
     headers: Optional[Dict[str, str]] = None,
+    complete: Optional[bool] = True,
 ) -> Dict[str, Any]:
     """
     Upload the latest event directory under event_root immediately (no queue).
@@ -34,7 +35,7 @@ def upload_latest_event_immediate(
 
     # NOTE: uploader_http.py가 extra headers를 지원하지 않으면 headers는 무시됨.
     # 필요하면 uploader_http.py에 extra_headers 병합 기능을 추가해야 함.
-    r = uploader.upload_event_dir(job_dir)
+    r = uploader.upload_event_dir(job_dir, complete=complete)
 
     # UploadResult가 dataclass가 아닐 수도 있으니 안전하게 dict 변환
     try:

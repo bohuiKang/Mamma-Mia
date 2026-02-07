@@ -3,10 +3,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Optional, Dict, Any, List
 
+import re
 import time
 import cv2
+from datetime import datetime
 
-from hw_ai.detect.types import Det  # ✅ dict -> Det 복원용
+from hw_ai.detect.types import Det  # dict -> Det 복원용
 from hw_ai.track.bytetrack_sv import ByteTrackSV, ByteTrackConfig
 from hw_ai.event.event_selector import EventSelector, EventConfig
 
@@ -63,7 +65,6 @@ def _to_det_list(dets_any: Any) -> List[Det]:
     except Exception:
         pass
 
-    # list of dicts
     out: List[Det] = []
     if isinstance(dets_any, list):
         for d in dets_any:
@@ -83,6 +84,18 @@ def _to_det_list(dets_any: Any) -> List[Det]:
                     )
                 )
     return out
+
+
+def _parse_segment_start_epoch_ms_from_uri(uri: str) -> Optional[int]:
+    """
+    Parse '20260206T220947+0900' from uri like: seg_20260206T220947+0900_00009.mp4
+    Return epoch ms or None if not found.
+    """
+    m = re.search(r"(\d{8}T\d{6}\+\d{4})", str(uri))
+    if not m:
+        return None
+    dt = datetime.strptime(m.group(1), "%Y%m%dT%H%M%S%z")
+    return int(dt.timestamp() * 1000)
 
 
 @dataclass(frozen=True)
@@ -112,6 +125,7 @@ def run_offline_meta_only_from_jsonl(
     dets_jsonl: str,
     cfg: OfflineMetaOnlyConfig,
     raw_text: str,
+    event_id: Optional[int] = 0,
 ) -> Dict[str, Any]:
     native_fps = _get_native_fps(uri)
 
@@ -146,6 +160,9 @@ def run_offline_meta_only_from_jsonl(
     last_ts = -1
     step_ms = int(1000.0 / float(cfg.fps))
 
+    # ✅ wall-clock anchor (epoch ms) from filename
+    seg_start_epoch_ms = _parse_segment_start_epoch_ms_from_uri(uri)
+
     n_frames = 0
     n_events = 0
     t0 = time.time()
@@ -155,8 +172,9 @@ def run_offline_meta_only_from_jsonl(
             f"[open_jsonl] dets_jsonl={dets_jsonl} uri={uri} out_dir={cfg.out_dir} fps={cfg.fps} seconds={cfg.seconds}",
             flush=True,
         )
-        from pathlib import Path as _P
+        print(f"[time_anchor] seg_start_epoch_ms={seg_start_epoch_ms}", flush=True)
 
+        from pathlib import Path as _P
         _jp = _P(str(dets_jsonl))
         print(f"[open_jsonl] exists={_jp.exists()} size={_jp.stat().st_size if _jp.exists() else None}", flush=True)
 
@@ -168,7 +186,6 @@ def run_offline_meta_only_from_jsonl(
                     break
 
                 import json
-
                 rec = json.loads(line)
 
                 pos_frames = int(rec.get("src_pos_frames", -1) or -1)
@@ -179,13 +196,25 @@ def run_offline_meta_only_from_jsonl(
                     break
                 cap_pos_msec, cap_pos_frames, frame_bgr = got
 
-                raw_ts = pos_msec if pos_msec >= 0 else int(cap_pos_msec)
-                if raw_ts < 0:
-                    raw_ts = int(idx * step_ms)
-                if base_ts is None:
-                    base_ts = raw_ts
+                # --- timeline source (priority) ---
+                # 1) jsonl epoch ts_ms (가장 신뢰, OpenCV POS_MSEC 이슈 회피)
+                # 2) jsonl src_pos_msec
+                # 3) fallback: idx 기반 (단조 증가 보장)
+                rec_epoch = rec.get("ts_ms", None)
+                if rec_epoch is not None:
+                    raw_ts = int(rec_epoch)
+                    if base_ts is None:
+                        base_ts = raw_ts
+                    ts_ms = int(raw_ts - base_ts)
+                else:
+                    raw_ts = pos_msec if pos_msec >= 0 else int(cap_pos_msec)
+                    if raw_ts < 0:
+                        raw_ts = int(idx * step_ms)
+                    if base_ts is None:
+                        base_ts = raw_ts
+                    ts_ms = int(raw_ts - base_ts)
 
-                ts_ms = int(raw_ts - base_ts)
+                # 단조 증가 보장
                 if ts_ms < last_ts:
                     ts_ms = last_ts
                 last_ts = ts_ms
@@ -227,7 +256,6 @@ def run_offline_meta_only_from_jsonl(
                         st = scorer.update(tid, float(raw))
                         ms[tid] = float(st.match_score)
 
-                        # ✅ 프레임별 점수 로그
                         print(
                             f"[score] ts_ms={ts_ms} frame={idx} track={tid} "
                             f"raw={float(raw):.3f} ema={float(st.match_score):.3f}"
@@ -236,14 +264,7 @@ def run_offline_meta_only_from_jsonl(
                     scorer.gc()
                     match_scores = ms
 
-                events = sel.update(ts_ms, tracks, match_scores=match_scores)
-                if idx % 10 == 0:
-                    print(f"[tick] idx={idx} ts_ms={ts_ms} dets={len(dets)} tracks={len(tracks)} events={len(events)}")
-                if events:
-                    n_start = sum(1 for e in events if getattr(e, "status", None) == "START")
-                    n_end = sum(1 for e in events if getattr(e, "status", None) == "END")
-                    if n_start or n_end:
-                        print(f"[events] ts_ms={ts_ms} start={n_start} end={n_end} tracks={len(tracks)}")
+                events = sel.update(ts_ms, tracks, match_scores=match_scores, event_id=event_id)
 
                 for eid in list(active_ids):
                     writer.on_frame(eid, item)
@@ -252,14 +273,23 @@ def run_offline_meta_only_from_jsonl(
                     if e.status == "START":
                         pre_frames = ring.snapshot()
 
+                        # ✅ meta wall-clock (epoch ms): anchor + relative
+                        if seg_start_epoch_ms is None:
+                            # cannot manufacture epoch without anchor
+                            start_epoch_ms = int(e.start_ts_ms)
+                            end_epoch_ms = int(e.end_ts_ms)
+                        else:
+                            start_epoch_ms = int(seg_start_epoch_ms + int(e.start_ts_ms))
+                            end_epoch_ms = int(seg_start_epoch_ms + int(e.end_ts_ms))
+
                         meta = ClipMeta(
                             event_id=e.event_id,
                             track_id=e.track_id,
                             cctv_id=str(cfg.cctv_id),
                             search_id=str(cfg.search_id),
                             priority=int(cfg.priority),
-                            start_ts_ms=e.start_ts_ms,
-                            end_ts_ms=e.end_ts_ms,
+                            start_ts_ms=start_epoch_ms,
+                            end_ts_ms=end_epoch_ms,
                             pre_ms=int(cfg.pre_ms),
                             post_ms=int(cfg.post_ms),
                             reason=e.reason,
@@ -292,7 +322,7 @@ def run_offline_meta_only_from_jsonl(
                         n_events += 1
 
                     elif e.status == "END":
-                        ending[e.event_id] = e.end_ts_ms + int(cfg.post_ms)
+                        ending[e.event_id] = int(e.end_ts_ms) + int(cfg.post_ms)
                         n_events += 1
 
                 for eid, dl in list(ending.items()):

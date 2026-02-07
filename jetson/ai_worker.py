@@ -4,6 +4,7 @@ from edge_web import app
 
 from ultralytics.data.utils import check_det_dataset
 from ultralytics.data.dataset import YOLODataset
+from pathlib import Path
 
 import os
 import gc
@@ -136,24 +137,34 @@ def fetch_search_targets(start_time, end_time):
             # 1. 조건 필터링
             # - 시작 시간이 범위 내에 있거나
             # - 삭제되지 않은 데이터여야 함
-            stmt = (
-                Segment.query.filter(
-                    Segment.segment_end_ts_ms >= st_ms,
-                    Segment.segment_start_ts_ms <= et_ms,
-                    Segment.deleted_at_ms == None
-                )
-                .order_by(Segment.segment_start_ts_ms.asc()) # 시간순 정렬
+            segments = (
+            Segment.query.with_entities(
+                Segment.source_path,
+                Segment.meta_json_path,
+                Segment.segment_start_ts_ms,  # 추가
+                Segment.segment_end_ts_ms
             )
-            
-            segments = stmt.all()
+            .filter(
+                Segment.segment_end_ts_ms >= st_ms,
+                Segment.segment_start_ts_ms <= et_ms,
+                Segment.deleted_at_ms == None
+            )
+            .order_by(Segment.segment_start_ts_ms.asc())
+            .all()
+        )
 
-            results = []
-            for s in segments:
-                item = s.__dict__.copy()
-                item.pop('_sa_instance_state', None)  # 불필요한 내부 필드 제거
-                results.append(item)
-            
-            return results
+        # 결과 변환 (이미 필요한 필드만 왔으므로 pop이 필요 없음)
+        results = [
+            {
+                "source_path": s.source_path, 
+                "meta_json_path": s.meta_json_path,
+                "start_ms": s.segment_start_ts_ms,
+                "end_ms": s.segment_end_ts_ms
+            } 
+            for s in segments
+        ]
+        
+        return results
         
     else:
         print("[SEARCH] Invalid Start time or end time")
@@ -166,7 +177,6 @@ def preprocess_data(search_target, context):
 
     while idx >= 0 and needs_yolo_processing:
         target = search_target[idx]
-        print(target)
         # 2. meta_json_path 존재 여부 확인
         # None이거나 비어있다면(분석이 안 된 상태라면)
         if not target.get('meta_json_path'):
@@ -178,7 +188,7 @@ def preprocess_data(search_target, context):
                                 
             if new_path:
                 target['meta_json_path'] = new_path['out_path']
-                print(f"    - 분석 완료: {new_path}")
+                print(f"    - 분석 완료: {new_path['out_path']}")
             else:
                 print(f"    - 분석 실패. 다음으로 넘어감.")
                                 
@@ -190,7 +200,6 @@ def preprocess_data(search_target, context):
 
     context.close()
     return search_target
-
 
 
 if __name__ == "__main__":
@@ -258,11 +267,12 @@ if __name__ == "__main__":
                         priority=1,
                         headers=current_task.get('headers'),
                         upload_token=current_task['headers'],
-                        upload_endpoint="http://ai.mammamias.work/api/v1/ingest"
+                        upload_endpoint="http://ai.mammamias.work/api/v1/ingest",
+                        event_id=len(search_target)
                     )['upload'])
 
                 else:
-                    infer_video_offline_from_jsonl(
+                    print(infer_video_offline_from_jsonl(
                         uri=data['source_path'],
                         dets_jsonl=data['meta_json_path'],
                         seconds=12.0,
@@ -275,8 +285,9 @@ if __name__ == "__main__":
                         priority=2,
                         headers=current_task.get('headers'),
                         upload_token=current_task['headers'],
-                        upload_endpoint="http://ai.mammamias.work/api/v1/ingest"
-                    )
+                        upload_endpoint="http://ai.mammamias.work/api/v1/ingest",
+                        event_id=len(search_target)
+                    )['upload'])
 
             else:
                 end_search(add_working=False)
@@ -326,7 +337,7 @@ if __name__ == "__main__":
                 current_model_type = 'YOLO'
             yolo_target = fetch_unsearched_video()
             if yolo_target and yolo_target.segment_end_ts_ms:
-                data = infer_video_realtime(cfg, yolo_target.source_path, ctx=context)
+                data = infer_video_realtime(cfg, yolo_target.source_path, ctx=context, out_path=Path(f"outputs/fed_results/{yolo_target.segment_end_ts_ms}/realtime.jsonl"))
                 save_json_path(yolo_target, data['out_path'])
             else:
                 time.sleep(10)

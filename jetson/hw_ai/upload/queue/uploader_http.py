@@ -73,7 +73,7 @@ class HttpUploader:
     def __init__(self, cfg: HttpUploaderConfig):
         self.cfg = cfg
 
-    def upload_event_dir(self, event_dir: Path) -> UploadResult:
+    def upload_event_dir(self, event_dir: Path, complete: Optional[bool] = True) -> UploadResult:
         try:
             event_dir = Path(event_dir)
             meta_fp = event_dir / "meta.json"
@@ -81,13 +81,10 @@ class HttpUploader:
             thumb_fp = _pick_thumb(event_dir)
 
             if not meta_fp.exists():
-                print(f"[upload] skip event={event_dir.name} reason=meta.json missing")
                 return UploadResult(ok=False, error_type="unknown", error_message="meta.json missing")
             if not clip_fp.exists():
-                print(f"[upload] skip event={event_dir.name} reason=clip.mp4 missing")
                 return UploadResult(ok=False, error_type="unknown", error_message="clip.mp4 missing")
             if not thumb_fp.exists():
-                print(f"[upload] skip event={event_dir.name} reason=thumb image missing")
                 return UploadResult(ok=False, error_type="unknown", error_message="thumb image missing")
 
             raw_meta: Dict[str, Any] = json.loads(meta_fp.read_text(encoding="utf-8"))
@@ -103,7 +100,6 @@ class HttpUploader:
             # (현재 로직 유지) 중앙 기준 최소 필드 체크
             missing = [k for k in ("bbox", "edge_score", "complete") if k not in meta]
             if missing:
-                print(f"[upload] skip event={event_dir.name} reason=missing_fields {missing}")
                 return UploadResult(
                     ok=False,
                     error_type="unknown",
@@ -129,7 +125,6 @@ class HttpUploader:
             # Authorization은 cfg.token으로 "무조건" 고정 (Bearer 보장)
             auth = _normalize_bearer(self.cfg.token)
             if not auth:
-                print(f"[upload] fail event={event_dir.name} reason=empty_token")
                 return UploadResult(ok=False, error_type="unknown", error_message="Authorization token is empty")
             headers["Authorization"] = auth
 
@@ -141,15 +136,10 @@ class HttpUploader:
             # ----------------------------
             # multipart body
             # ----------------------------
+            meta['complete'] = complete
             meta_json_str = json.dumps(meta, ensure_ascii=False)
             data = {"meta_json": meta_json_str}
-
-            # 전송 시도 로그(간략)
-            print(
-                f"[upload] POST endpoint={self.cfg.endpoint} event={event_dir.name} "
-                f"idem={idem_key[:8]} meta=meta.json thumb={thumb_fp.name} clip=clip.mp4"
-            )
-
+            
             with thumb_fp.open("rb") as thumb_f, clip_fp.open("rb") as clip_f:
                 files = {
                     "thumbnail_image": (thumb_fp.name, thumb_f, _guess_thumb_mime(thumb_fp)),
@@ -163,10 +153,6 @@ class HttpUploader:
                     files=files,
                     timeout=self.cfg.timeout_sec,
                 )
-
-            # 응답 로그(간략)
-            body_preview = (r.text or "").replace("\n", " ")[:120]
-            print(f"[upload] RESP status={r.status_code} body={body_preview}")
 
             if 200 <= r.status_code < 300:
                 return UploadResult(ok=True, http_status=r.status_code)
@@ -195,8 +181,6 @@ class HttpUploader:
             )
 
         except requests.RequestException as e:
-            print(f"[upload] ERR type=network msg={e}")
             return UploadResult(ok=False, error_type="network", error_message=str(e))
         except Exception as e:
-            print(f"[upload] ERR type=unknown msg={type(e).__name__}: {e}")
             return UploadResult(ok=False, error_type="unknown", error_message=f"{type(e).__name__}: {e}")
