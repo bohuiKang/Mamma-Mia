@@ -85,6 +85,7 @@ def infer_video_offline_from_jsonl(
                 endpoint=str(endpoint),
                 token=str(token),
                 headers=_normalize_headers(headers),
+                complete=complete,
             )
             ok = bool(upload_result.get("ok"))
 

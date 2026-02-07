@@ -73,7 +73,7 @@ class HttpUploader:
     def __init__(self, cfg: HttpUploaderConfig):
         self.cfg = cfg
 
-    def upload_event_dir(self, event_dir: Path) -> UploadResult:
+    def upload_event_dir(self, event_dir: Path, complete: Optional[bool] = True) -> UploadResult:
         try:
             event_dir = Path(event_dir)
             meta_fp = event_dir / "meta.json"
@@ -136,9 +136,10 @@ class HttpUploader:
             # ----------------------------
             # multipart body
             # ----------------------------
+            meta['complete'] = complete
             meta_json_str = json.dumps(meta, ensure_ascii=False)
             data = {"meta_json": meta_json_str}
-
+            
             with thumb_fp.open("rb") as thumb_f, clip_fp.open("rb") as clip_f:
                 files = {
                     "thumbnail_image": (thumb_fp.name, thumb_f, _guess_thumb_mime(thumb_fp)),
