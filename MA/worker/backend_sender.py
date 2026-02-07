@@ -78,8 +78,8 @@ def send_to_backend(
                 headers=headers,
                 timeout=float(getattr(settings, "BACKEND_TIMEOUT_SEC", 10)),
             )
-            print(resp.status_code)
-            print(resp.json())
+            # print(resp.status_code)
+            # print(resp.json())
             
             if 200 <= resp.status_code < 300:
                 logger.info(f"[Task:{event_uid}] Backend send success (HTTP {resp.status_code})")

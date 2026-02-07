@@ -1,6 +1,7 @@
 import requests
 from typing import Optional
 from MA.config import settings
+import json
 
 def send_completion_signal(search_id: str, cctv_id: str, auth_token: Optional[str] = None):
     """
@@ -13,7 +14,7 @@ def send_completion_signal(search_id: str, cctv_id: str, auth_token: Optional[st
 
     try:
         backend_base_url = getattr(settings, "BACKEND_URL", "http://localhost:8000")
-        complete_endpoint = getattr(settings, "BACKEND_COMPLETE_ENDPOINT", "/api/v1/ai/complete")
+        complete_endpoint = getattr(settings, "BACKEND_COMPLETE_ENDPOINT", "/api/v1/search/callback/complete")
         target_url = f"{backend_base_url.rstrip('/')}{complete_endpoint}"
 
         payload = {
@@ -21,11 +22,18 @@ def send_completion_signal(search_id: str, cctv_id: str, auth_token: Optional[st
             "cctv_id": cctv_id,
         }
 
-        headers = {"Authorization": f"Bearer {auth_token}"}
+        # 전송 직전 로그 출력
+        print(f"DEBUG PAYLOAD: {json.dumps(payload)}") 
+
+        headers = {
+            "Authorization": f"Bearer {auth_token}",
+            "Content-Type": "application/json",        
+        }
 
         print(f"  -> Sending completion signal for {cctv_id} in search {search_id} to {target_url}")
 
-        resp = requests.post(target_url, json=payload, timeout=5, headers=headers)
+        headers["Content-Type"] = "application/json" # Ensure Content-Type is explicit
+        resp = requests.post(target_url, data=json.dumps(payload), timeout=5, headers=headers) # Send raw JSON string in 'data'
 
         if 200 <= resp.status_code < 300:
             print(f"     ✅ Completion signal sent successfully.")

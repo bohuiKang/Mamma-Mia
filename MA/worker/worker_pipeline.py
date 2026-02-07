@@ -87,7 +87,7 @@ async def process_one_event(
             
         img_path = Path(img_path_str)
         vid_path = Path(vid_path_str)
-        bbox = json.loads(bbox_str)
+        bbox = json.loads(bbox_str)  
 
         # --- 4. 원본 이미지 비동기 로딩 및 Crop ---
         async with aiofiles.open(img_path, "rb") as f:
@@ -105,9 +105,10 @@ async def process_one_event(
             None, siglip.predict, cropped_img_np, english_query
         )
         siglip_score = float(siglip_score)
-        logger.info(f"[Task:{event_uid}] SigLIP score={siglip_score:.4f} (Threshold={getattr(settings,'SIGLIP_THRESHOLD',0.3)})")
+        current_threshold = float(getattr(settings, "SIGLIP_THRESHOLD", 0.3))
+        logger.info(f"[Task:{event_uid}] SigLIP score={siglip_score:.4f} (Threshold={current_threshold:.4f})")
 
-        if siglip_score < float(getattr(settings, "SIGLIP_THRESHOLD", 0.3)):
+        if siglip_score < current_threshold:
             logger.info(f"[Task:{event_uid}] SigLIP score below threshold. Discarding.")
             try:
                 os.remove(img_path)
