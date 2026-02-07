@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import sys
 import argparse
+from pathlib import Path
 
 from fw_config import Config
 from capture.recorder import Recorder
@@ -13,6 +14,7 @@ def build_parser():
     p = argparse.ArgumentParser(description="Windows CCTV Recorder + Time-range Clip Extractor (FFmpeg dshow)")
     sub = p.add_subparsers(dest="cmd")
     base = Config()
+    project_root = Path(__file__).resolve().parents[1]
 
     r = sub.add_parser("record", help="Start recording")
     r.add_argument("--device", default=base.device, help='DirectShow video device name. Use "default" or run tools/list_devices.py')
@@ -28,7 +30,7 @@ def build_parser():
     r.add_argument("--bitrate-kbps", type=int, default=base.bitrate_kbps)
 
     e = sub.add_parser("extract", help="Extract clip by time range")
-    e.add_argument("--root", default=base.root_dir, help="root that contains metadata.sqlite3")
+    e.add_argument("--root", default=str(project_root), help="root that contains instance/edge_system.db")
     e.add_argument("--cctv_id", default=base.cctv_id)
     e.add_argument("--start", required=True, help="ISO (recommended) or epoch ms")
     e.add_argument("--end", required=True, help="ISO (recommended) or epoch ms")
@@ -68,7 +70,7 @@ def main():
         if end_ms <= start_ms:
             raise RuntimeError("end must be greater than start")
 
-        db_path = os.path.join(args.root, "metadata.sqlite3")
+        db_path = os.path.join(args.root, "instance", "edge_system.db")
         out = extract_clip(
             db_path=db_path,
             cctv_id=args.cctv_id,
