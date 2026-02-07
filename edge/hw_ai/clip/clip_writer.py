@@ -175,7 +175,7 @@ class ClipConfig:
     # - Default is mp4v for Windows compatibility (no OpenH264 dependency).
     # - If H.264 is required and environment supports it,
     #   fourcc can be set to "avc1" (may require OpenH264 / FFmpeg backend).
-    fourcc: str = "mp4v"
+    fourcc: str = "avc1"
     fps: float = 10.0
     save_meta: bool = True
 
