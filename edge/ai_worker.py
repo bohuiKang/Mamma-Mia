@@ -166,7 +166,6 @@ def preprocess_data(search_target, context):
 
     while idx >= 0 and needs_yolo_processing:
         target = search_target[idx]
-        print(target)
         # 2. meta_json_path 존재 여부 확인
         # None이거나 비어있다면(분석이 안 된 상태라면)
         if not target.get('meta_json_path'):
@@ -256,11 +255,12 @@ if __name__ == "__main__":
                         priority=1,
                         headers=current_task.get('headers'),
                         upload_token=current_task['headers'],
-                        upload_endpoint="http://ai.mammamias.work/api/v1/ingest"
+                        upload_endpoint="http://ai.mammamias.work/api/v1/ingest",
+                        event_id=len(search_target)
                     )['upload'])
 
                 else:
-                    infer_video_offline_from_jsonl(
+                    print(infer_video_offline_from_jsonl(
                         uri=data['source_path'],
                         dets_jsonl=data['meta_json_path'],
                         seconds=12.0,
@@ -273,8 +273,9 @@ if __name__ == "__main__":
                         priority=2,
                         headers=current_task.get('headers'),
                         upload_token=current_task['headers'],
-                        upload_endpoint="http://ai.mammamias.work/api/v1/ingest"
-                    )
+                        upload_endpoint="http://ai.mammamias.work/api/v1/ingest",
+                        event_id=len(search_target)
+                    )['upload'])
 
             else:
                 end_search(add_working=False)

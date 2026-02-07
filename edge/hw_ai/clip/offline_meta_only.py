@@ -112,6 +112,7 @@ def run_offline_meta_only_from_jsonl(
     dets_jsonl: str,
     cfg: OfflineMetaOnlyConfig,
     raw_text: str,
+    event_id: Optional[int] = 0,
 ) -> Dict[str, Any]:
     native_fps = _get_native_fps(uri)
 
@@ -236,7 +237,7 @@ def run_offline_meta_only_from_jsonl(
                     scorer.gc()
                     match_scores = ms
 
-                events = sel.update(ts_ms, tracks, match_scores=match_scores)
+                events = sel.update(ts_ms, tracks, match_scores=match_scores, event_id=event_id)
                 if idx % 10 == 0:
                     print(f"[tick] idx={idx} ts_ms={ts_ms} dets={len(dets)} tracks={len(tracks)} events={len(events)}")
                 if events:

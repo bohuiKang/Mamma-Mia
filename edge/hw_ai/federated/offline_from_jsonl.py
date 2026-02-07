@@ -44,6 +44,7 @@ def infer_video_offline_from_jsonl(
     upload: bool = True,  # NEW: SEARCH는 생성 후 즉시 업로드
     upload_endpoint: Optional[str] = None,
     upload_token: Optional[str] = None,
+    event_id: Optional[int] = 0,
     ctx: Optional[InferContext] = None,
 ) -> Dict[str, Any]:
     _ = ctx
@@ -66,6 +67,7 @@ def infer_video_offline_from_jsonl(
         dets_jsonl=str(dets_jsonl),
         cfg=cfg,
         raw_text=str(raw_text),
+        event_id=event_id,
     )
 
     upload_result = None

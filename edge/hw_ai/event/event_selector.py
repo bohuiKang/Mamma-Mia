@@ -84,6 +84,7 @@ class EventSelector:
         ts_ms: int,
         tracks: Tracks,
         match_scores: Optional[Dict[int, float]] = None,
+        event_id: Optional[int] = 0,
     ) -> List[EventCandidate]:
         out: List[EventCandidate] = []
 
@@ -105,7 +106,7 @@ class EventSelector:
                     x1=t.x1, y1=t.y1, x2=t.x2, y2=t.y2,
                     score=t.score,
                     cls=t.cls,
-                    event_id=self._new_event_id(tid),
+                    event_id=self._new_event_id(event_id),
                 )
                 self.states[tid] = st
             else:
