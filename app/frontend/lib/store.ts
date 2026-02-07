@@ -21,25 +21,21 @@ export const DEMO_CAMERAS: CCTVCamera[] = [
 // Helper to get KST date string (yyyy-MM-ddThh:mm)
 // Helper to get KST date string (yyyy-MM-ddThh:mm)
 const getKstDateTime = (offsetHours: number = 0) => {
-  const now = new Date();
-  if (offsetHours !== 0) {
-    now.setHours(now.getHours() + offsetHours);
-  }
+  const d = new Date();
+  // 사용자의 현재 로컬 시간(KST)을 기준으로 오프셋을 적용합니다.
+  d.setHours(d.getHours() + offsetHours);
 
-  // Intl.DateTimeFormat을 사용하여 시스템 시간대와 상관없이 KST 기준의 포맷된 문자열을 가져옵니다.
-  const formatter = new Intl.DateTimeFormat("sv-SE", {
-    timeZone: "Asia/Seoul",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
+  const pad = (n: number) => n.toString().padStart(2, '0');
+  const year = d.getFullYear();
+  const month = pad(d.getMonth() + 1);
+  const day = pad(d.getDate());
+  const hour = pad(d.getHours());
+  const minute = pad(d.getMinutes());
 
-  // sv-SE 로케일은 'YYYY-MM-DD HH:mm' 형식을 반환하므로 datetime-local 입력을 위해 'T'로 치환합니다.
-  return formatter.format(now).replace(" ", "T");
+  return `${year}-${month}-${day}T${hour}:${minute}`;
 };
+
+
 
 export const DEMO_PAST_CANDIDATES: Candidate[] = [];
 
@@ -63,6 +59,9 @@ interface SearchStore {
   favorites: string[];             // 즐겨찾기(보관함) 등록된 후보 아이디 목록
   cameras: CCTVCamera[];           // 데이터베이스에서 불러온 CCTV 목록
   manualOverrideIds: string[];     // 사용자가 수동으로 선택/해제한 카메라 아이디
+  hasInteractedWithTime: boolean;  // 탐색 시간 설정과 상호작용했는지 여부
+  _shouldClearMapSelection: boolean; // [내부용] CLEAR 버튼 클릭 시 지도의 선택 상태를 강제 해제하기 위한 플래그
+
 
   // --- 액션 (Actions) ---
   fetchHistory: () => Promise<void>;           // 외부 API로부터 탐색 이력 로드
@@ -90,7 +89,9 @@ interface SearchStore {
   addToHistory: (entry: SearchHistory) => void;          // 탐색 이력 추가
   restoreFromHistory: (entry: SearchHistory) => void;    // 특정 이력으로 설정 복원
   toggleManualOverride: (id: string) => void;            // 수동 오버라이드 상태 반전
+  setHasInteractedWithTime: (interacted: boolean) => void; // 시간 상호작용 상태 설정
   clearManualOverrides: () => void;                      // 수동 오버라이드 초기화
+
   clearSearchResults: () => void;                        // 현재 결과 목록 비우기
   toggleFavorite: (id: string) => void;                  // 즐겨찾기 상태 반전
   resetStore: () => void;                                // 스토어 모든 상태 초기화
@@ -102,9 +103,11 @@ export const useSearchStore = create<SearchStore>()(
     (set, get) => ({
       // 초기 기본값 설정
       query: "",
-      startDateTime: getKstDateTime(-3),
+      startDateTime: getKstDateTime(-12),
       endDateTime: getKstDateTime(0),
-      useCurrentTime: true,
+      useCurrentTime: false,
+
+
       circles: [],
       selectedCctvIds: [],
       isDrawingMode: false,
@@ -119,6 +122,8 @@ export const useSearchStore = create<SearchStore>()(
       // 개발 환경일 때만 데모 데이터 사용
       cameras: process.env.NODE_ENV === 'development' ? DEMO_CAMERAS : [],
       manualOverrideIds: [],
+      hasInteractedWithTime: false,
+      _shouldClearMapSelection: false,
 
       // 서버로부터 최신 CCTV 목록을 가져와 매핑
       fetchCameras: async () => {
@@ -208,13 +213,20 @@ export const useSearchStore = create<SearchStore>()(
       selectAllCctv: () => set((state) => ({
         selectedCctvIds: state.cameras.filter((c) => c.status === "online").map((c) => c.id)
       })),
-      deselectAllCctv: () => set({ selectedCctvIds: [], manualOverrideIds: [] }),
+      deselectAllCctv: () => set({
+        selectedCctvIds: [],
+        manualOverrideIds: [],
+        circles: [],
+        _shouldClearMapSelection: false
+      }),
       toggleManualOverride: (id) => set((state) => ({
         manualOverrideIds: state.manualOverrideIds.includes(id)
           ? state.manualOverrideIds.filter((i) => i !== id)
           : [...state.manualOverrideIds, id],
       })),
+      setHasInteractedWithTime: (interacted) => set({ hasInteractedWithTime: interacted }),
       clearManualOverrides: () => set({ manualOverrideIds: [] }),
+
 
       // 백엔드에 새 탐색 세션 시작을 요청
       startSearch: async () => {
@@ -359,7 +371,9 @@ export const useSearchStore = create<SearchStore>()(
         circles: entry.circles || [],
         manualOverrideIds: entry.selectedCctvIds || [],
         selectedCctvIds: entry.selectedCctvIds || [],
+        hasInteractedWithTime: true,
         activeHistoryId: entry.id,
+
       })),
 
       toggleFavorite: (candidateId: string) => set((state) => ({
@@ -372,12 +386,15 @@ export const useSearchStore = create<SearchStore>()(
 
       resetStore: () => set({
         query: "",
-        startDateTime: getKstDateTime(-3),
+        startDateTime: getKstDateTime(-12),
         endDateTime: getKstDateTime(0),
-        useCurrentTime: true,
+        useCurrentTime: false,
         circles: [],
         selectedCctvIds: [],
         manualOverrideIds: [],
+        hasInteractedWithTime: false,
+        _shouldClearMapSelection: false,
+
         isSearching: false,
         currentSearchId: null,
         activeHistoryId: null,
@@ -386,19 +403,22 @@ export const useSearchStore = create<SearchStore>()(
       }),
     }),
     {
-      name: "mia-search-store",
+      name: "mia-search-store-v6",
+
+
+
+
       // 브라우저 로컬 저장소에 저장될 상태 범위 정의 (새로고침 시 유지)
+      // 시간 관련 설정은 매번 접속/새로고침 시 새로 갱신되도록 저장 대상에서 제외
       partialize: (state) => ({
         searchHistory: state.searchHistory,
         favorites: state.favorites,
         currentSearchId: state.currentSearchId,
         pastCandidates: state.pastCandidates,
         realtimeCandidates: state.realtimeCandidates,
-        startDateTime: state.startDateTime,
-        endDateTime: state.endDateTime,
         selectedCctvIds: state.selectedCctvIds,
-        useCurrentTime: state.useCurrentTime,
       }),
     }
   )
 );
+

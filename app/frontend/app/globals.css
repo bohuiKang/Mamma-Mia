@@ -139,4 +139,26 @@
     scrollbar-width: thin;
     scrollbar-color: oklch(0.35 0.06 260) transparent;
   }
+
+  /* datetime-local 캘린더 아이콘 색상 변경 */
+  input[type="datetime-local"]::-webkit-calendar-picker-indicator {
+    filter: invert(1);
+    cursor: pointer;
+  }
+
+  /* 사이드바 블러 효과 */
+  .sidebar-blur-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(255, 255, 255, 0.05);
+    backdrop-filter: blur(4px);
+    z-index: 50;
+    pointer-events: auto;
+    /* Block interactions */
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+
 }

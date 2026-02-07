@@ -26,7 +26,8 @@ import {
   Copy,
   Check,
   MessageSquare,
-  Smartphone
+  Smartphone,
+  Video
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { VideoPlayer } from "@/components/video/video-player";
@@ -410,82 +411,41 @@ export function CandidatePopup({
                       </Button>
                     </div>
 
-                    <div className="space-y-8">
-                      {/* 링크 출력 영역 */}
-                      <div className="space-y-3">
-                        <label className="text-[11px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest pl-1">Video Source URL</label>
-                        <div className="flex gap-2">
-                          <div className="flex-1 bg-white dark:bg-black/40 border border-slate-200 dark:border-white/10 rounded-2xl px-5 py-4 text-slate-600 dark:text-slate-300 font-mono text-xs overflow-hidden shadow-inner">
-                            {/* [수정] 사용자가 URL을 클릭하여 즉시 확인할 수 있도록 하이퍼링크 적용 */}
+                    <div className="space-y-6">
+                      <div className="space-y-2">
+                        <label className="text-[11px] font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest pl-1">Secure Video Link (Hyperlink)</label>
+                        <div className="flex gap-3">
+                          <div className="flex-1 bg-white dark:bg-black/40 border border-slate-200 dark:border-white/10 rounded-2xl px-5 py-4 flex items-center shadow-inner group/link min-h-[56px]">
                             {displayedCandidate.videoUrl ? (
                               <a
                                 href={displayedCandidate.videoUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="text-sky-600 dark:text-sky-400 hover:underline transition-all block truncate"
+                                className="text-sky-600 dark:text-sky-400 hover:text-sky-500 font-extrabold text-sm transition-all flex items-center gap-2 group-hover/link:underline"
                               >
-                                {displayedCandidate.videoUrl}
+                                <Video className="w-4 h-4" />
+                                [ MIA SECURE ACCESS LINK (CLICK TO OPEN) ]
                               </a>
                             ) : (
-                              "URL 정보가 없습니다."
+                              <span className="text-slate-400 dark:text-slate-600 text-xs italic">URL 정보가 없습니다.</span>
                             )}
                           </div>
                           <Button
                             onClick={handleCopyLink}
                             className={cn(
-                              "h-auto px-6 rounded-2xl font-black transition-all shadow-lg",
+                              "h-14 px-8 rounded-2xl font-black transition-all shadow-lg min-w-[120px]",
                               isCopied
                                 ? "bg-emerald-500 text-white hover:bg-emerald-400"
                                 : "bg-slate-900 text-white dark:bg-white dark:text-slate-900 hover:scale-105"
                             )}
                           >
                             {isCopied ? <Check className="w-5 h-5" /> : <Copy className="w-5 h-5" />}
-                            <span className="ml-2">{isCopied ? "복사완료" : "복사"}</span>
+                            <span className="ml-2">{isCopied ? "복사완료" : "링크복사"}</span>
                           </Button>
                         </div>
-                      </div>
-
-                      <div className="h-px bg-slate-200 dark:bg-white/10" />
-
-                      {/* 외부 연동 버튼들 */}
-                      <div className="grid grid-cols-3 gap-6">
-                        <button
-                          onClick={() => handleShare('mattermost')}
-                          className="flex flex-col items-center gap-3 group"
-                        >
-                          <div className="w-16 h-16 rounded-[24px] bg-blue-500/10 dark:bg-blue-500/10 border border-blue-500/20 flex items-center justify-center group-hover:bg-blue-500 group-hover:border-blue-500 transition-all duration-300 group-hover:shadow-[0_10px_30px_rgba(59,130,246,0.3)] group-hover:-translate-y-1">
-                            <MessageSquare className="w-7 h-7 text-blue-500 group-hover:text-white transition-colors" />
-                          </div>
-                          <span className="text-[11px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-wider">Mattermost</span>
-                        </button>
-
-                        <button
-                          onClick={() => handleShare('kakao')}
-                          className="flex flex-col items-center gap-3 group"
-                        >
-                          <div className="w-16 h-16 rounded-[24px] bg-yellow-500/10 dark:bg-yellow-500/10 border border-yellow-500/20 flex items-center justify-center group-hover:bg-yellow-400 group-hover:border-yellow-400 transition-all duration-300 group-hover:shadow-[0_10px_30px_rgba(250,204,21,0.3)] group-hover:-translate-y-1">
-                            <Smartphone className="w-7 h-7 text-yellow-600 dark:text-yellow-500 group-hover:text-amber-950 transition-colors" />
-                          </div>
-                          <span className="text-[11px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-wider">KakaoTalk</span>
-                        </button>
-
-                        <button
-                          onClick={() => {
-                            if (navigator.share) {
-                              navigator.share({
-                                title: '[MIA] 확인 요청',
-                                text: `${displayedCandidate.cameraName} 영상 확인 요청`,
-                                url: displayedCandidate.videoUrl
-                              });
-                            }
-                          }}
-                          className="flex flex-col items-center gap-3 group"
-                        >
-                          <div className="w-16 h-16 rounded-[24px] bg-emerald-500/10 dark:bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center group-hover:bg-emerald-500 group-hover:border-emerald-500 transition-all duration-300 group-hover:shadow-[0_10px_30px_rgba(16,185,129,0.3)] group-hover:-translate-y-1">
-                            <Share2 className="w-7 h-7 text-emerald-500 group-hover:text-white transition-colors" />
-                          </div>
-                          <span className="text-[11px] font-black text-slate-500 dark:text-slate-400 uppercase tracking-wider">Others</span>
-                        </button>
+                        <p className="text-[10px] text-slate-500 pl-1 font-medium italic opacity-70">
+                          * 보안을 위해 실제 파일 경로는 마스킹 처리되었습니다. 공유가 필요한 경우 '링크복사'를 눌러주세요.
+                        </p>
                       </div>
                     </div>
                   </div>
