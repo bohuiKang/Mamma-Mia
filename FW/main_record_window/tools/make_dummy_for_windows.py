@@ -1,7 +1,12 @@
 import json
+import sys
 import subprocess
+import argparse
 from pathlib import Path
 from datetime import datetime, timezone, timedelta
+
+BASE_DIR = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(BASE_DIR))
 
 from fw_config import Config
 from fw_db.schema import init_db, open_db
@@ -123,8 +128,16 @@ def segment_and_seed(
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--src-dir",
+        default=r"C:\workspace\AIOT_project\dummy_data",
+        help="dummy video directory path (default: C:\\workspace\\AIOT_project\\dummy_data)",
+    )
+    args = parser.parse_args()
+
     seed_from_dir(
-        base_dir=Path(r"C:\workspace\S14P11B101\FW\main_record_window"),
-        src_dir=Path(r"C:\workspace\AIOT_project\dummy_data"),
+        base_dir=Path(__file__).resolve().parents[1],
+        src_dir=Path(args.src_dir),
         segment_seconds=10,
     )
