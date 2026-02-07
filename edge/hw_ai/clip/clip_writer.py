@@ -18,12 +18,9 @@ def normalize_meta_for_central(meta: dict) -> dict:
       - bbox: [x1, y1, x2, y2]
       - edge_score
       - complete
-
-    Note: returns a normalized copy (does not mutate the input).
     """
-    out = dict(meta)  # shallow copy to avoid surprising callers
+    out = dict(meta)  # shallow copy
 
-    # bbox: build from legacy xyxy if needed
     if "bbox" not in out:
         if all(k in out for k in ("x1", "y1", "x2", "y2")):
             out["bbox"] = [
@@ -35,24 +32,21 @@ def normalize_meta_for_central(meta: dict) -> dict:
         else:
             out["bbox"] = [0.0, 0.0, 0.0, 0.0]
 
-    # score -> edge_score
     if "edge_score" not in out:
         out["edge_score"] = float(out.get("score") or 0.0)
 
-    # complete:
-    # clip_writer writes meta at close(); reaching this point implies successful close()+meta write path.
     if "complete" not in out:
         out["complete"] = True
 
-    # remove legacy keys to avoid schema split
     for k in ("x1", "y1", "x2", "y2", "score"):
         out.pop(k, None)
 
     return out
 
+
 def _to_msec(it: FrameItem, fallback_fps: float) -> int:
     """
-    Prefer CAP_PROP_POS_MSEC if valid.
+    Prefer src_pos_msec if valid.
     Fallback to frames/fps -> msec.
     Return -1 if not available.
     """
@@ -121,46 +115,34 @@ class ClipMeta:
         # Backfill SSOT fields from legacy xyxy/score if not provided.
         if self.bbox is None:
             self.bbox = [float(self.x1), float(self.y1), float(self.x2), float(self.y2)]
-        # edge_score: default to legacy score unless explicitly set
         if self.edge_score is None:
             self.edge_score = float(self.score)
         if self.complete is None:
             self.complete = True
 
     # ===== SSOT meta v1 (new fields) =====
-    # Central contract requires these keys.
-    # bbox: [x1, y1, x2, y2] (float)
-    bbox: List[float] = None  # will be filled in __post_init__ if None
+    bbox: List[float] = None
     edge_score: float = 0.0
     complete: bool = True
     schema_version: str = "v1"
 
-    # request/group id (search session)
     search_id: str = "search-unknown"
-    # 1=real-time, 2=history
     priority: int = 1
 
-    # ingestion time (epoch ms)
     ingest_ts_ms: int = -1
-
-    # event range (epoch ms)
     event_start_ts_ms: int = -1
     event_end_ts_ms: int = -1
 
     # clip window in *source timeline* (msec)
     clip_start_time: int = -1
     clip_end_time: int = -1
-
-    # duration (seconds) - nullable
     duration_sec: Optional[float] = None
 
-    # storage refs (central/redis/worker will interpret via storage_type)
-    storage_type: str = "filesystem"  # "filesystem" | "redis" ...
-    image_path: str = ""              # optional representative image path/key
-    video_path: str = ""              # clip.mp4 path/key
-    meta_path: str = ""               # optional per-frame timeline json path/key
+    storage_type: str = "filesystem"
+    image_path: str = ""
+    video_path: str = ""
+    meta_path: str = ""
 
-    # bbox contract hints (so downstream doesn't guess)
     bbox_format: str = "xyxy_px"
     bbox_norm: str = "none"
 
@@ -170,17 +152,20 @@ class ClipConfig:
     out_dir: str = "outputs/events"
     pre_ms: int = 5000
     post_ms: int = 5000
-    # Windows에서 openh264 없이도 동작하는 코덱 우선
-    # NOTE:
-    # - Default is mp4v for Windows compatibility (no OpenH264 dependency).
-    # - If H.264 is required and environment supports it,
-    #   fourcc can be set to "avc1" (may require OpenH264 / FFmpeg backend).
     fourcc: str = "avc1"
-    fps: float = 10.0
+    fps: float = 10.0  # fallback only (used when we cannot infer)
     save_meta: bool = True
 
 
 class EventClipSession:
+    """
+    Fix "fast playback" by writing the mp4 with fps inferred from source timeline
+    (src_pos_msec or src_pos_frames/native_fps), not a fixed cfg.fps.
+
+    - We buffer frames until we have enough timestamp span to estimate fps.
+    - Once estimated, we open VideoWriter with that fps and flush the buffered frames.
+    """
+
     def __init__(self, cfg: ClipConfig, meta: ClipMeta):
         self.cfg = cfg
         self.meta = meta
@@ -194,6 +179,10 @@ class EventClipSession:
         self._vw: Optional[cv2.VideoWriter] = None
         self._opened = False
 
+        # buffer until fps is inferred
+        self._pending: List[FrameItem] = []
+        self._writer_fps: Optional[float] = None
+
         self._first_frame_id: Optional[int] = None
         self._last_frame_id: Optional[int] = None
 
@@ -203,47 +192,94 @@ class EventClipSession:
         self._first_pos_frames: Optional[int] = None
         self._last_pos_frames: Optional[int] = None
 
+    def _infer_fps(self) -> Optional[float]:
+        if len(self._pending) < 2:
+            return None
+
+        a = self._pending[0]
+        b = self._pending[-1]
+
+        am = _to_msec(a, float(self.meta.source_native_fps or 0.0))
+        bm = _to_msec(b, float(self.meta.source_native_fps or 0.0))
+
+        if am >= 0 and bm > am:
+            dt = (bm - am) / 1000.0
+            n = len(self._pending)
+            fps = (n - 1) / dt
+            if 0.1 <= fps <= 240.0:
+                return float(fps)
+
+        return None
+
     def _ensure_writer(self, frame_bgr: np.ndarray):
         if self._opened:
             return
         h, w = frame_bgr.shape[:2]
         fourcc = cv2.VideoWriter_fourcc(*self.cfg.fourcc)
-        self._vw = cv2.VideoWriter(str(self.mp4_path), fourcc, float(self.cfg.fps), (w, h))
+
+        fps = float(self._writer_fps or 0.0)
+        if fps <= 0:
+            fps = float(self.cfg.fps)
+
+        self._vw = cv2.VideoWriter(str(self.mp4_path), fourcc, fps, (w, h))
         if not self._vw.isOpened():
             raise RuntimeError(f"VideoWriter open failed: {self.mp4_path}")
         self._opened = True
+
+    def _write_one(self, it: FrameItem) -> None:
+        if self._first_frame_id is None:
+            self._first_frame_id = int(it.frame_id)
+        self._last_frame_id = int(it.frame_id)
+
+        pf = int(getattr(it, "src_pos_frames", -1) or -1)
+        if self._first_pos_frames is None and pf >= 0:
+            self._first_pos_frames = pf
+        if pf >= 0:
+            self._last_pos_frames = pf
+
+        msec = _to_msec(it, fallback_fps=float(self.meta.source_native_fps or 0.0))
+        if msec >= 0:
+            if self._first_msec is None:
+                self._first_msec = msec
+                self._last_msec = msec
+            else:
+                self._first_msec = min(self._first_msec, msec)
+                self._last_msec = max(self._last_msec, msec)
+
+        self._ensure_writer(it.frame_bgr)
+        self._vw.write(it.frame_bgr)
 
     def write_frames(self, items: List[FrameItem]) -> None:
         if not items:
             return
 
-        if self._first_frame_id is None:
-            self._first_frame_id = int(items[0].frame_id)
-        self._last_frame_id = int(items[-1].frame_id)
+        if not self._opened:
+            self._pending.extend(items)
+
+            fps = self._infer_fps()
+            if fps is None:
+                return
+
+            self._writer_fps = fps
+            self._ensure_writer(self._pending[0].frame_bgr)
+
+            for it in self._pending:
+                self._write_one(it)
+            self._pending.clear()
+            return
 
         for it in items:
-            # pos_frames debug
-            pf = int(getattr(it, "src_pos_frames", -1) or -1)
-            if self._first_pos_frames is None and pf >= 0:
-                self._first_pos_frames = pf
-            if pf >= 0:
-                self._last_pos_frames = pf
-
-            # msec (rebuild key) with fallback
-            msec = _to_msec(it, fallback_fps=float(self.meta.source_native_fps or 0.0))
-            if msec >= 0:
-                if self._first_msec is None:
-                    self._first_msec = msec
-                    self._last_msec = msec
-                else:
-                    # src_pos_msec may be non-monotonic; keep min/max
-                    self._first_msec = min(self._first_msec, msec)
-                    self._last_msec = max(self._last_msec, msec)
-
-            self._ensure_writer(it.frame_bgr)
-            self._vw.write(it.frame_bgr)
+            self._write_one(it)
 
     def close(self) -> None:
+        # never opened -> open with best-effort fps and flush pending
+        if self._pending and not self._opened:
+            self._writer_fps = self._infer_fps() or float(self.cfg.fps)
+            self._ensure_writer(self._pending[0].frame_bgr)
+            for it in self._pending:
+                self._write_one(it)
+            self._pending.clear()
+
         if self._vw is not None:
             self._vw.release()
 
@@ -262,28 +298,26 @@ class EventClipSession:
         if self._last_pos_frames is not None:
             self.meta.source_window_end_pos_frames = int(self._last_pos_frames)
 
-        # ===== SSOT meta v1 finalize =====
         self.meta.schema_version = "v1"
 
-        # ingest time
         if self.meta.ingest_ts_ms < 0:
             self.meta.ingest_ts_ms = int(time.time() * 1000)
 
-        # event epoch range
         if int(self.meta.event_start_ts_ms) < 0:
             self.meta.event_start_ts_ms = int(self.meta.start_ts_ms)
         if int(self.meta.event_end_ts_ms) < 0:
             self.meta.event_end_ts_ms = int(self.meta.end_ts_ms)
 
-        # clip window in source timeline (msec)
         self.meta.clip_start_time = int(self.meta.source_window_start_msec)
         self.meta.clip_end_time = int(self.meta.source_window_end_msec)
 
-        # final guard: swap if inverted
-        if self.meta.clip_start_time >= 0 and self.meta.clip_end_time >= 0 and self.meta.clip_end_time < self.meta.clip_start_time:
+        if (
+            self.meta.clip_start_time >= 0
+            and self.meta.clip_end_time >= 0
+            and self.meta.clip_end_time < self.meta.clip_start_time
+        ):
             self.meta.clip_start_time, self.meta.clip_end_time = self.meta.clip_end_time, self.meta.clip_start_time
 
-        # duration_sec (nullable)
         cs = int(self.meta.clip_start_time or -1)
         ce = int(self.meta.clip_end_time or -1)
         if cs >= 0 and ce >= 0 and ce >= cs:
@@ -291,28 +325,22 @@ class EventClipSession:
         else:
             self.meta.duration_sec = None
 
-        # default storage refs
         if self.meta.storage_type == "filesystem":
             if not self.meta.video_path:
                 self.meta.video_path = self.mp4_path.as_posix()
-            # meta_path는 priority=2에서만 생성할 수 있으니 기본은 빈 값 유지
 
-        # ===== write meta.json =====
         if self.cfg.save_meta:
             meta = asdict(self.meta)
             meta = normalize_meta_for_central(meta)
 
-            # require cctv_id (no empty)
             if not meta.get("cctv_id"):
                 raise ValueError("meta.json missing required field: cctv_id")
 
             with open(self.meta_path, "w", encoding="utf-8") as f:
                 json.dump(meta, f, ensure_ascii=False, indent=2)
 
-            # ===== thumbnail (best-effort) =====
             try:
                 from hw_ai.thumb.auto_make_thumb import try_make_thumb_and_patch_meta
-
                 try_make_thumb_and_patch_meta(str(self.dir))
             except Exception:
                 pass
