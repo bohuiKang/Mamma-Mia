@@ -4,6 +4,7 @@ from edge_web import app
 
 from ultralytics.data.utils import check_det_dataset
 from ultralytics.data.dataset import YOLODataset
+from pathlib import Path
 
 import os
 import gc
@@ -336,7 +337,7 @@ if __name__ == "__main__":
                 current_model_type = 'YOLO'
             yolo_target = fetch_unsearched_video()
             if yolo_target and yolo_target.segment_end_ts_ms:
-                data = infer_video_realtime(cfg, yolo_target.source_path, ctx=context)
+                data = infer_video_realtime(cfg, yolo_target.source_path, ctx=context, out_path=Path(f"outputs/fed_results/{yolo_target.segment_end_ts_ms}/realtime.jsonl"))
                 save_json_path(yolo_target, data['out_path'])
             else:
                 time.sleep(10)
