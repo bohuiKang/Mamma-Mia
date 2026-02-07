@@ -4,6 +4,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
+
 class ReIDExtractor:
     def __init__(self, weights_path):
         """
@@ -70,13 +71,16 @@ class ReIDExtractor:
                 norm_mean=[0.485, 0.456, 0.406], # ImageNet mean
                 norm_std=[0.229, 0.224, 0.225],  # ImageNet std
                 is_train=False
-            )
+            )[1]
             image_tensor = transform(image).unsqueeze(0).to(self.device) # 배치 차원 추가
 
             # 추론
             with torch.no_grad():
                 features = self.model(image_tensor)
             
+                # [여기가 확인 포인트!]
+                print(f"🔍 [ReID Dimension Check] features shape: {features.shape}")
+                
             # L2 정규화 (유사도 검색 정확도 향상을 위해 필수)
             features = features.cpu().numpy()
             norms = np.linalg.norm(features, axis=1, keepdims=True)
@@ -84,9 +88,10 @@ class ReIDExtractor:
             
             # Numpy Array -> Bytes 직렬화 (Redis 저장을 위해)
             # float32 형태로 변환 후 바이트로 변환
-            vector_bytes = features[0].astype('float32').tobytes()
+            vector_bytes = features[0].astype('float32').tolist()   # tobytes() 벡터는 tolist를 기반으로 받아서 tolist로 저장하도록 구성되어 있기 때문에 리스트로 보내는게 맞다고 함.
             return vector_bytes
 
         except Exception as e:
             print(f"❌ [ReID Error] 벡터 추출 중 오류: {e}")
             return None
+        

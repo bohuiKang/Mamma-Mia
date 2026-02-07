@@ -80,6 +80,7 @@ async def start_worker():
 
     async def process_messages(stream_name, messages):
         """Helper to process a batch of messages from a stream."""
+        print("잘 되고 있니?")
         for msg_id, msg_data in messages:
             deliveries = await get_delivery_count(stream_name, group, msg_id) # Await call
             if await _maybe_dlq_and_ack(stream=stream_name, group=group, msg_id=msg_id, msg_data=msg_data, deliveries=deliveries, reason="readgroup:exceeded"): # Await call

@@ -18,7 +18,7 @@ def send_to_backend(
     siglip_score: float, 
     img_binary: bytes, 
     clip_binary: bytes | None,
-    feature_vector: bytes | None,
+    feature_vector: list | None,
     ingest_ts_ms: int | None
 ) -> bool:
     """
@@ -39,6 +39,7 @@ def send_to_backend(
         # "search_id": "search-1770271434926",
         "priority": metadata.get("priority"),
         "siglip_score": siglip_score, 
+        "feature_vector":feature_vector,
     }
     # Optional metadata
     if metadata.get("edge_score") is not None:
@@ -53,9 +54,7 @@ def send_to_backend(
     files = {"thumbnail_image": ("image.jpg", img_binary, "image/jpeg")}
     if clip_binary:
         files["clip_video"] = ("clip.mp4", clip_binary, "video/mp4")
-    if feature_vector:
-        files["feature_vector"] = ("feature_vector.bin", feature_vector, "application/octet-stream")
-
+        
     # 3. 헤더 구성
     headers = {"Authorization": f"Bearer {auth_token}"}
 
@@ -67,6 +66,7 @@ def send_to_backend(
     callback_endpoint = getattr(settings, "BACKEND_CALLBACK_ENDPOINT", "/api/v1/search/callback")
     target_url = f"{backend_base_url.rstrip('/')}{callback_endpoint}"
 
+    logger.debug(f"[Task:{event_uid}] Backend send payload: {payload}") # Debug print
     logger.debug(f"[Task:{event_uid}] Sending to backend '{target_url}'. Payload:\n{json.dumps(payload, indent=2)}")
 
     for attempt in range(max_retries):
@@ -78,6 +78,8 @@ def send_to_backend(
                 headers=headers,
                 timeout=float(getattr(settings, "BACKEND_TIMEOUT_SEC", 10)),
             )
+            print(resp.status_code)
+            print(resp.json())
             
             if 200 <= resp.status_code < 300:
                 logger.info(f"[Task:{event_uid}] Backend send success (HTTP {resp.status_code})")
