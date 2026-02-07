@@ -108,19 +108,26 @@ async def start_worker():
             # 2. 비율 기반 스트림 읽기
             # 2-1. Realtime 스트림에서 설정된 비율만큼 non-blocking으로 읽기
             if rt_ratio > 0:
-                rt_resp = await readgroup_one(s_rt, group, consumer, block_ms=0, count=rt_ratio) # Await call
+                print(f"[DEBUG Runner] Reading from {s_rt} (non-blocking)...")
+                rt_resp = await readgroup_one(s_rt, group, consumer, block_ms=0, count=rt_ratio)
                 if rt_resp:
+                    print(f"[DEBUG Runner] Found {len(rt_resp[0][1])} messages in {s_rt}.") # Assuming rt_resp[0][1] is messages list
                     for stream_name, messages in rt_resp:
                         await process_messages(stream_name, messages)
+                else:
+                    print(f"[DEBUG Runner] No new messages in {s_rt}.")
 
-            # 2-2. Past 스트림에서 설정된 비율만큼 blocking으로 읽기
+
             if past_ratio > 0:
-                # block_ms를 주어 CPU 사용 방지. rt_resp가 있을 때는 block하지 않음.
                 block_time = 0 if rt_resp else 1000
-                past_resp = await readgroup_one(s_past, group, consumer, block_ms=block_time, count=past_ratio) # Await call
+                print(f"[DEBUG Runner] Reading from {s_past} (block_ms={block_time})...")
+                past_resp = await readgroup_one(s_past, group, consumer, block_ms=block_time, count=past_ratio)
                 if past_resp:
+                    print(f"[DEBUG Runner] Found {len(past_resp[0][1])} messages in {s_past}.") # Assuming past_resp[0][1] is messages list
                     for stream_name, messages in past_resp:
                         await process_messages(stream_name, messages)
+                else:
+                    print(f"[DEBUG Runner] No new messages in {s_past}.")
 
             # 두 스트림 모두 읽을 내용이 없으면 잠시 대기
             if not rt_resp and not past_resp:

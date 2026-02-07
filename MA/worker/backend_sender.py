@@ -59,18 +59,22 @@ def send_to_backend(
     headers = {"Authorization": f"Bearer {auth_token}"}
 
     # 4. 백엔드 요청 (재시도 로직 포함)
-    max_retries = 1
+    max_retries = 3
     backoff_factor = 1.0
     
     backend_base_url = getattr(settings, "BACKEND_URL", "http://localhost:8000")
     callback_endpoint = getattr(settings, "BACKEND_CALLBACK_ENDPOINT", "/api/v1/search/callback")
     target_url = f"{backend_base_url.rstrip('/')}{callback_endpoint}"
 
-    logger.debug(f"[Task:{event_uid}] Backend send payload: {payload}") # Debug print
+    logger.debug(f"[Task:{event_uid}] Backend send payload: {payload}")
     logger.debug(f"[Task:{event_uid}] Sending to backend '{target_url}'. Payload:\n{json.dumps(payload, indent=2)}")
+    logger.debug(f"[Task:{event_uid}] img_binary size: {len(img_binary)} bytes")
+    if clip_binary:
+        logger.debug(f"[Task:{event_uid}] clip_binary size: {len(clip_binary)} bytes")
 
     for attempt in range(max_retries):
         try:
+            logger.debug(f"[Task:{event_uid}] Starting requests.post attempt {attempt + 1}/{max_retries}...")
             resp = requests.post(
                 target_url,
                 data={"data": json.dumps(payload)},
@@ -78,8 +82,7 @@ def send_to_backend(
                 headers=headers,
                 timeout=float(getattr(settings, "BACKEND_TIMEOUT_SEC", 10)),
             )
-            # print(resp.status_code)
-            # print(resp.json())
+            logger.debug(f"[Task:{event_uid}] requests.post attempt {attempt + 1} finished with status code {resp.status_code}.")
             
             if 200 <= resp.status_code < 300:
                 logger.info(f"[Task:{event_uid}] Backend send success (HTTP {resp.status_code})")

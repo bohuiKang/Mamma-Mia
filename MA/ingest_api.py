@@ -82,8 +82,9 @@ async def ingest_event(
     # --- 1. 파일 저장 경로 및 이름 설정 ---
     cctv_id = meta["cctv_id"]
     event_id = meta["event_id"]
+    search_id = meta["search_id"]
     priority = int(meta["priority"])
-    pk = f"{cctv_id}_{event_id}" # This is the event_uid
+    pk = f"{search_id}_{cctv_id}_{event_id}" # This is the event_uid
     
     date_str = datetime.now().strftime("%Y-%m-%d")
     save_dir = STORAGE_BASE_PATH / date_str / str(priority)
