@@ -8,7 +8,7 @@ import time
 import cv2
 from datetime import datetime
 
-from edge.hw_ai.detect.types import Det  # dict -> Det 복원용
+from hw_ai.detect.types import Det  # dict -> Det 복원용
 from hw_ai.track.bytetrack_sv import ByteTrackSV, ByteTrackConfig
 from hw_ai.event.event_selector import EventSelector, EventConfig
 
@@ -125,6 +125,7 @@ def run_offline_meta_only_from_jsonl(
     dets_jsonl: str,
     cfg: OfflineMetaOnlyConfig,
     raw_text: str,
+    event_id: Optional[int] = 0,
 ) -> Dict[str, Any]:
     native_fps = _get_native_fps(uri)
 
@@ -252,7 +253,7 @@ def run_offline_meta_only_from_jsonl(
                     scorer.gc()
                     match_scores = ms
 
-                events = sel.update(ts_ms, tracks, match_scores=match_scores)
+                events = sel.update(ts_ms, tracks, match_scores=match_scores, event_id=event_id)
 
                 for eid in list(active_ids):
                     writer.on_frame(eid, item)
