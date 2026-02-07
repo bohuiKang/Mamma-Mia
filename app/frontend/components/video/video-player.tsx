@@ -178,6 +178,7 @@ export function VideoPlayer({
                         ref={videoRef}
                         src={videoUrl}
                         poster={posterUrl}
+                        crossOrigin="anonymous"
                         className="max-w-full max-h-full object-contain block ring-1 ring-white/10"
                         muted={isMuted}
                         playsInline

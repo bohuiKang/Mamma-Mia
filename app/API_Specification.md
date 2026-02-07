@@ -78,7 +78,7 @@ CCTV 장치 및 위치 정보를 관리합니다.
 | `POST` | `/callback` | *(내부 AI용)* 분석 완료된 후보 데이터를 DB에 기록 | 필요 | **Header**: `Bearer <auth_token>`, `AICallbackRequest` | `{"message": "Recorded", ...}` |
 | `POST` | `/callback/complete` | *(내부 AI용)* 특정 탐색 세션의 분석 종료를 알림 | 필요 | **Header**: `Bearer <auth_token>`, `SearchCompleteRequest` | `{"message": "Complete"}` |
 | `GET` | `/{search_id}/candidates` | 특정 탐색 세션의 결과(후보군) 리스트 조회 | 필요 | Path: `search_id` (UUID) | `List[CandidateRead]` |
-| `GET` | `/candidates/similarity/{db_id}` | **동일 객체 추적**: 특정 후보와 유사한 객체들을 조회 | 필요 | Path: `db_id` | `List[CandidateRead]` |
+| `GET` | `/candidates/similarity/{candidate_id}` | **동일 객체 추적**: 특정 후보와 유사한 객체들을 조회 (백엔드 pgvector 검색) | 필요 | Path: `candidate_id` (integer) | `List[CandidateRead]` |
 | `POST` | `/stop` | 진행 중인 탐색 세션 중단 | 필요 | `{"search_id": "..."}` | `{"message": "Stopped"}` |
 
 ---

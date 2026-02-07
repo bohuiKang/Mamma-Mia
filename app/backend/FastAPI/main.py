@@ -1,5 +1,11 @@
 import os
+import mimetypes
 from fastapi import FastAPI
+
+# MIME 타입 초기화 (Windows 등에서 mp4 등이 누락되는 경우 방지)
+mimetypes.init()
+mimetypes.add_type('video/mp4', '.mp4')
+mimetypes.add_type('video/quicktime', '.mov')
 from fastapi.middleware.cors import CORSMiddleware
 
 from api.v1.endpoints import auth, audit, admin, cctv, search
@@ -29,7 +35,8 @@ app.add_middleware(
     allow_origins=allowed_origins if allowed_origins else ["*"],  # dev fallback
     allow_credentials=True,  # 필요시 True. production이면 allowed_origins에 구체 도메인이 있어야 함.
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allow_headers=["Authorization", "Content-Type", "Accept", "X-Requested-With"],
+    allow_headers=["Authorization", "Content-Type", "Accept", "X-Requested-With", "Range"],
+    expose_headers=["Content-Range", "Accept-Ranges"],
 )
 
 @app.on_event("startup")

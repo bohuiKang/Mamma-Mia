@@ -15,7 +15,7 @@ interface RealtimeNotificationProps {
 export function RealtimeNotification({
     message,
     onClose,
-    duration = 1500,
+    duration = 2000,
     className,
     icon = "activity"
 }: RealtimeNotificationProps) {
