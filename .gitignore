@@ -199,3 +199,5 @@ cctv_data/
 
 # Temporary clip output -fw 혹시 몰라서
 _tmp_clip/
+
+!jetson/hw_ai/models
