@@ -137,9 +137,8 @@ async def start_search(request: SearchStartRequest, background_tasks: Background
     # Edge 장치들에게 탐색 작업 명령 전송 (비동기)
     background_tasks.add_task(notify_edge_devices, request.search_id, request.search_params, auth_token)
 
-    # [테스트용 데모 로직] development 환경인 경우 가짜 데이터를 실시간처럼 쏴줍니다.
-    if os.getenv("ENV", "development").lower() == "development":
-        background_tasks.add_task(run_demo_search, request.search_id)
+    # [테스트/시연용 데모 로직] 시연을 위해 항상 가짜 데이터를 실시간처럼 쏴줍니다. (기본값: 상시 활성화)
+    background_tasks.add_task(run_demo_search, request.search_id)
 
     return {"message": "Search started", "search_id": request.search_id, "auth_token": auth_token}
 
@@ -182,9 +181,7 @@ async def run_demo_search(search_id: str):
     탐색 시작 후 몇 초 간격으로 데모 데이터(images/clips)를 전송하여
     실시간 수집 및 정렬 UI를 테스트할 수 있게 합니다.
     """
-    ENV = os.getenv("ENV", "development").lower()
-    if ENV == "production":
-        return
+    # logger.info(f"[Demo] ENV Check: production에서도 시연을 위해 데모 데이터를 생성합니다.")
 
     logger.info(f"[Demo] Starting demo search for session: {search_id}")
     await asyncio.sleep(2) # 프론트엔드 로딩 및 WebSocket 연결 대기
@@ -200,9 +197,11 @@ async def run_demo_search(search_id: str):
         return
 
     demo_items = [
-        {"cam": "CAM01", "uid": "CAM01_EVT20260129_001", "score": 0.95, "priority": 1},
-        {"cam": "CAM02", "uid": "CAM02_EVT20260129_002", "score": 0.88, "priority": 2},
-        {"cam": "CAM03", "uid": "CAM03_EVT20260129_003", "score": 0.72, "priority": 2},
+        {"cam": "CAM-001", "uid": "CAM001_EVT20260208_001", "score": 0.81, "priority": 2, "ext": "png", "min": 5},
+        {"cam": "CAM-001", "uid": "CAM001_EVT20260208_002", "score": 0.65, "priority": 2, "ext": "png", "min": 15},
+        {"cam": "CAM-001", "uid": "CAM001_EVT20260208_003", "score": 0.42, "priority": 2, "ext": "png", "min": 25},
+        {"cam": "CAM-002", "uid": "CAM002_EVT20260208_001", "score": 0.38, "priority": 2, "ext": "png", "min": 40},
+        {"cam": "CAM-002", "uid": "CAM002_EVT20260208_002", "score": 0.35, "priority": 2, "ext": "png", "min": 55},
     ]
 
     try:
@@ -220,15 +219,21 @@ async def run_demo_search(search_id: str):
                 return
 
             # 2. CCTV 시딩
-            for cam_id in ["CAM01", "CAM02", "CAM03"]:
+            for cam_id in ["CAM-001", "CAM-002"]:
                 existing_cctv = db_sub.exec(select(CCTV).where(CCTV.cctv_id == cam_id)).first()
                 if not existing_cctv:
                     logger.info(f"[Demo] Creating missing CCTV: {cam_id}")
+                    # ID에서 마지막 숫자를 추출하여 좌표 생성 (CAM-001 -> 1)
+                    try:
+                        suffix_num = int(cam_id.split("-")[-1])
+                    except:
+                        suffix_num = 0
+
                     new_cctv = CCTV(
                         cctv_id=cam_id, 
                         label=f"테스트 카메라 ({cam_id})", 
-                        x_pos=37.5 + (0.01 * int(cam_id[-1])), 
-                        y_pos=127.0 + (0.01 * int(cam_id[-1])), # 기존 더미 좌표 유지
+                        x_pos=37.5 + (0.01 * suffix_num), 
+                        y_pos=127.0 + (0.01 * suffix_num), # 기존 더미 좌표 유지
                         is_active=True
                     )
                     db_sub.add(new_cctv)
@@ -237,7 +242,8 @@ async def run_demo_search(search_id: str):
             # 3. 데이터 생성 및 전송 루프
             for item in demo_items:
                 unique_uid = f"{search_id}_{item['uid']}"
-                discovery_time = datetime.now()
+                # [수정] 찍힌 날짜를 2월 8일 오후 3~4시 사이로 설정
+                discovery_time = datetime(2026, 2, 8, 15, item['min'], 0)
                 clip_start = discovery_time
                 clip_end = discovery_time + timedelta(seconds=10)
                 
@@ -245,8 +251,8 @@ async def run_demo_search(search_id: str):
                 try:
                     await asyncio.to_thread(
                         shutil.copy2,
-                        os.path.join(template_dir, "images", f"{item['uid']}.jpg"), 
-                        os.path.join(target_dir, "images", f"{item['uid']}.jpg")
+                        os.path.join(template_dir, "images", f"{item['uid']}.{item['ext']}"), 
+                        os.path.join(target_dir, "images", f"{item['uid']}.{item['ext']}")
                     )
                     await asyncio.to_thread(
                         shutil.copy2,
@@ -258,39 +264,31 @@ async def run_demo_search(search_id: str):
 
                 cctv = db_sub.exec(select(CCTV).where(CCTV.cctv_id == item["cam"])).first()
                 
-                if item["priority"] == 1:
-                    entry = RealtimeCandidate(
-                        event_uid=unique_uid, 
-                        search_session_id=session.id, 
-                        cctv_db_id=cctv.id if cctv else None, 
-                        cctv_id=item["cam"], 
-                        edge_score=0.85, 
-                        created_at=discovery_time
-                    )
-                else:
-                    import random
-                    dummy_vector = [random.uniform(-1, 1) for _ in range(512)]
-                    entry = Candidate(
-                        event_uid=unique_uid, 
-                        search_session_id=session.id, 
-                        cctv_db_id=cctv.id if cctv else None, 
-                        cctv_id=item["cam"], 
-                        siglip_score=item["score"], 
-                        edge_score=0.85, 
-                        embedding=dummy_vector,
-                        created_at=discovery_time
-                    )
+                # 시연용 랜덤 벡터 생성 (유사도 검색 반영을 위함)
+                import random
+                dummy_vector = [random.uniform(-0.1, 0.1) for _ in range(512)]
                 
-                db_sub.add(entry)
+                # 1. Candidate 생성 (모든 아이템은 과거 후보군이므로 Candidate 테이블에만 생성)
+                entry_candidate = Candidate(
+                    event_uid=unique_uid, 
+                    search_session_id=session.id, 
+                    cctv_db_id=cctv.id if cctv else None, 
+                    cctv_id=item["cam"], 
+                    siglip_score=item["score"], 
+                    edge_score=0.85, 
+                    embedding=dummy_vector,
+                    created_at=discovery_time
+                )
+                db_sub.add(entry_candidate)
                 db_sub.flush()
-                db_sub.refresh(entry)
+                db_sub.refresh(entry_candidate)
 
-                img_web = f"/storage/candidates/{search_id}/images/{item['uid']}.jpg"
+                img_web = f"/storage/candidates/{search_id}/images/{item['uid']}.{item['ext']}"
                 vid_web = f"/storage/candidates/{search_id}/clips/{item['uid']}.mp4"
                 
                 img = CandidateImage(
-                    candidate_id=entry.id if item["priority"] == 2 else None, 
-                    realtime_candidate_id=entry.id if item["priority"] == 1 else None, 
+                    candidate_id=entry_candidate.id, 
+                    realtime_candidate_id=None, 
                     web_image_path=img_web
                 )
                 db_sub.add(img)
@@ -298,8 +296,8 @@ async def run_demo_search(search_id: str):
                 db_sub.refresh(img)
 
                 clip = CandidateClip(
-                    candidate_id=entry.id if item["priority"] == 2 else None, 
-                    realtime_candidate_id=entry.id if item["priority"] == 1 else None, 
+                    candidate_id=entry_candidate.id, 
+                    realtime_candidate_id=None, 
                     web_clip_path=vid_web, 
                     thumbnail_image_id=img.id, 
                     clip_start_time=clip_start, 
@@ -315,7 +313,7 @@ async def run_demo_search(search_id: str):
                     "type": "new_candidate", "priority": item["priority"], "search_id": search_id, 
                     "candidate": {
                         "id": unique_uid, 
-                        "dbId": entry.id, 
+                        "dbId": entry_candidate.id, 
                         "cameraId": item["cam"], 
                         "cameraName": getattr(cctv, 'label', item["cam"]), 
                         "seen_at": clip_start.isoformat(),
