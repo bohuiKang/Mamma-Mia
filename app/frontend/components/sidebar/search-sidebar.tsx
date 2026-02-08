@@ -21,6 +21,7 @@ import {
   Clock,
   MapPin,
   Check,
+  RotateCcw,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import Image from "next/image";
@@ -117,6 +118,7 @@ export function SearchSidebar({ isCollapsed = false, onToggleCollapse }: SearchS
     cameras,
     hasInteractedWithTime,
     setHasInteractedWithTime,
+    resetStore,
   } = useSearchStore();
 
   const isStep1Complete = query.trim().length > 0;
@@ -161,7 +163,7 @@ export function SearchSidebar({ isCollapsed = false, onToggleCollapse }: SearchS
   if (isCollapsed) {
     return (
       <aside
-        className="w-16 h-full bg-slate-900/40 backdrop-blur-2xl border-r border-white/5 flex flex-col items-center py-6"
+        className="w-16 h-full bg-[#0f172a] border-r border-white/5 flex flex-col items-center py-6 z-40 relative"
         aria-label="Sidebar collapsed"
       >
         <Button
@@ -219,14 +221,30 @@ export function SearchSidebar({ isCollapsed = false, onToggleCollapse }: SearchS
               </div>
             </div>
           </div>
-          <Button
-            variant="ghost"
-            size="icon"
-            onClick={onToggleCollapse}
-            className="hover:bg-white/5 text-slate-500 rounded-xl"
-          >
-            <ChevronLeft className="w-5 h-5" />
-          </Button>
+          <div className="flex items-center gap-1">
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => {
+                if (window.confirm("모든 탐색 입력값을 초기화하시겠습니까?")) {
+                  resetStore();
+                }
+              }}
+              className="hover:bg-white/5 text-slate-500 rounded-xl h-8 w-8"
+              title="검색 조건 초기화"
+              disabled={isSearching}
+            >
+              <RotateCcw className="w-4 h-4" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={onToggleCollapse}
+              className="hover:bg-white/5 text-slate-500 rounded-xl h-8 w-8"
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </Button>
+          </div>
         </div>
 
         {/* Progress Bar Section */}
@@ -311,11 +329,14 @@ export function SearchSidebar({ isCollapsed = false, onToggleCollapse }: SearchS
                     lang="ko-KR"
                     min="2000-01-01T00:00"
                     max="2099-12-31T23:59"
+                    /* [향후 업데이트 예정] 사용자의 직접 입력을 차단하고 달력 피커 사용을 유도합니다. */
+                    onKeyDown={(e) => e.preventDefault()}
+                    onClick={(e) => (e.target as any).showPicker?.()}
                     onChange={(e) => {
                       setStartDateTime(e.target.value);
                       setHasInteractedWithTime(true);
                     }}
-                    className="w-full px-4 py-2.5 bg-slate-900/50 border border-white/5 rounded-xl text-white text-xs focus:ring-1 focus:ring-emerald-500/40 transition-all outline-none"
+                    className="w-full px-4 py-2.5 bg-slate-900/50 border border-white/5 rounded-xl text-white text-xs focus:ring-1 focus:ring-emerald-500/40 transition-all outline-none cursor-pointer"
                     disabled={isSearching}
                   />
                 </div>
@@ -348,11 +369,14 @@ export function SearchSidebar({ isCollapsed = false, onToggleCollapse }: SearchS
                     lang="ko-KR"
                     min="2000-01-01T00:00"
                     max="2099-12-31T23:59"
+                    /* [향후 업데이트 예정] 사용자의 직접 입력을 차단하고 달력 피커 사용을 유도합니다. */
+                    onKeyDown={(e) => e.preventDefault()}
+                    onClick={(e) => (e.target as any).showPicker?.()}
                     onChange={(e) => {
                       setEndDateTime(e.target.value);
                       setHasInteractedWithTime(true);
                     }}
-                    className="w-full px-4 py-2.5 bg-slate-900/50 border border-white/5 rounded-xl text-white text-xs focus:ring-1 focus:ring-emerald-500/40 transition-all outline-none disabled:opacity-20"
+                    className="w-full px-4 py-2.5 bg-slate-900/50 border border-white/5 rounded-xl text-white text-xs focus:ring-1 focus:ring-emerald-500/40 transition-all outline-none disabled:opacity-20 cursor-pointer"
                     disabled={isSearching || useCurrentTime}
                   />
 

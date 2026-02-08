@@ -417,6 +417,12 @@ export const useSearchStore = create<SearchStore>()(
         pastCandidates: state.pastCandidates,
         realtimeCandidates: state.realtimeCandidates,
         selectedCctvIds: state.selectedCctvIds,
+        isSearching: state.isSearching,
+        isExploring: state.isExploring,
+        query: state.query,
+        startDateTime: state.startDateTime,
+        endDateTime: state.endDateTime,
+        useCurrentTime: state.useCurrentTime,
       }),
     }
   )
