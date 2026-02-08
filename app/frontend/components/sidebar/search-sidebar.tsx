@@ -121,8 +121,11 @@ export function SearchSidebar({ isCollapsed = false, onToggleCollapse }: SearchS
     resetStore,
   } = useSearchStore();
 
+  // 시간 범위 유효성 검사: 시작 시간이 종료 시간보다 이전인지 확인
+  const isTimeRangeValid = !startDateTime || useCurrentTime || !endDateTime || new Date(startDateTime) <= new Date(endDateTime);
   const isStep1Complete = query.trim().length > 0;
-  const isStep2Complete = hasInteractedWithTime && !!startDateTime && (useCurrentTime || !!endDateTime);
+  // 챕터 2 완료 조건: 시간 입력이 있고, 범위가 유효해야 함
+  const isStep2Complete = hasInteractedWithTime && !!startDateTime && (useCurrentTime || !!endDateTime) && isTimeRangeValid;
   const isStep3Complete = selectedCctvIds.length > 0 || circles.length > 0;
 
   const completedStepsCount = [isStep1Complete, isStep2Complete, isStep3Complete].filter(Boolean).length;
@@ -143,6 +146,11 @@ export function SearchSidebar({ isCollapsed = false, onToggleCollapse }: SearchS
     }
     if (!startDateTime) {
       alert("시작 시간을 선택해주세요.");
+      return;
+    }
+    // 시작 시간이 종료 시간보다 늦은 경우 탐색 방지
+    if (!useCurrentTime && endDateTime && new Date(startDateTime) > new Date(endDateTime)) {
+      alert("시작 시간이 종료 시간보다 늦을 수 없습니다.");
       return;
     }
     if (selectedCctvIds.length === 0) {
@@ -380,8 +388,11 @@ export function SearchSidebar({ isCollapsed = false, onToggleCollapse }: SearchS
                     disabled={isSearching || useCurrentTime}
                   />
 
-
-
+                  {!isTimeRangeValid && startDateTime && endDateTime && !useCurrentTime && (
+                    <p className="text-[9px] text-slate-500 font-medium mt-2 pl-1">
+                      * 시작 시간이 종료 시간보다 늦을 수 없습니다.
+                    </p>
+                  )}
                 </div>
               </div>
             </section>
