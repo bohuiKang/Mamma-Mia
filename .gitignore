@@ -203,3 +203,19 @@ _tmp_clip/
 README.md
 docs/troubleshooting_db.md
 
+# 데모용 템플릿 파일 예외 설정 (깃 허브 및 배포 서버 업로드 허용)
+# 부모 디렉토리가 무시되면 자식의 예외(!)가 작동하지 않으므로 구조적으로 허용해야 합니다.
+!app/backend/FastAPI/storage/
+app/backend/FastAPI/storage/*
+!app/backend/FastAPI/storage/candidates/
+app/backend/FastAPI/storage/candidates/*
+!app/backend/FastAPI/storage/candidates/template/
+!app/backend/FastAPI/storage/candidates/template/**
+
+# 모든 MP4/PNG 제외 규칙에서도 템플릿 내 파일은 제외
+!app/backend/FastAPI/storage/candidates/template/*.mp4
+!app/backend/FastAPI/storage/candidates/template/*.png
+
+# 단, 시연 중 생성되는 실제 탐색 결과(Search ID 폴더들)는 여전히 제외
+app/backend/FastAPI/storage/candidates/search-*
+
