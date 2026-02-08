@@ -32,7 +32,7 @@ export default function RootLayout({
           ) : (
             <div className="flex h-full w-full">
               <MainNav />
-              <div className="flex-1 relative overflow-hidden">
+              <div className="flex-1 relative overflow-hidden flex flex-col min-h-0">
                 {children}
               </div>
             </div>

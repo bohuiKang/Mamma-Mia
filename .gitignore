@@ -198,3 +198,8 @@ cctv_data/
 
 # Temporary clip output -fw 혹시 몰라서
 _tmp_clip/
+
+# Documentation and temporary logs
+README.md
+docs/troubleshooting_db.md
+
