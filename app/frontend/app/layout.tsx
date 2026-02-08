@@ -32,7 +32,7 @@ export default function RootLayout({
           ) : (
             <div className="flex h-full w-full">
               <MainNav />
-              <div className="flex-1 relative overflow-y-auto custom-scrollbar">
+              <div className="flex-1 relative overflow-hidden">
                 {children}
               </div>
             </div>

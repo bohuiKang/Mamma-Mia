@@ -158,7 +158,7 @@ export default function ResultsPage({ params }: { params: Promise<{ id: string }
     if (!mounted) return null;
 
     return (
-        <div className="w-full flex flex-col bg-[#020617] text-slate-200 relative">
+        <div className="w-full flex-1 flex flex-col bg-[#020617] text-slate-200 relative overflow-y-auto custom-scrollbar">
             <RealtimeNotification
                 message={notification}
                 onClose={handleCloseNotification}

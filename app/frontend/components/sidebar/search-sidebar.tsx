@@ -329,7 +329,7 @@ export function SearchSidebar({ isCollapsed = false, onToggleCollapse }: SearchS
                     lang="ko-KR"
                     min="2000-01-01T00:00"
                     max="2099-12-31T23:59"
-                    /* [향후 업데이트 예정] 사용자의 직접 입력을 차단하고 달력 피커 사용을 유도합니다. */
+                    /* [향후 업데이트 예정] 사용자의 직접 타이핑 입력을 차단하고 캘린더 피커 사용을 유도합니다. */
                     onKeyDown={(e) => e.preventDefault()}
                     onClick={(e) => (e.target as any).showPicker?.()}
                     onChange={(e) => {
@@ -369,7 +369,7 @@ export function SearchSidebar({ isCollapsed = false, onToggleCollapse }: SearchS
                     lang="ko-KR"
                     min="2000-01-01T00:00"
                     max="2099-12-31T23:59"
-                    /* [향후 업데이트 예정] 사용자의 직접 입력을 차단하고 달력 피커 사용을 유도합니다. */
+                    /* [향후 업데이트 예정] 사용자의 직접 타이핑 입력을 차단하고 캘린더 피커 사용을 유도합니다. */
                     onKeyDown={(e) => e.preventDefault()}
                     onClick={(e) => (e.target as any).showPicker?.()}
                     onChange={(e) => {
