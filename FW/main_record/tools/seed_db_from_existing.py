@@ -146,9 +146,9 @@ def seed_from_root(
 if __name__ == "__main__":
     # CLI 엔트리
     base = Config()
-
+    # 여기 root_dir / 뒤쪽을 영상 루트로 바꿀것
     parser = argparse.ArgumentParser(description="Seed DB from existing 10s segments on Jetson")
-    parser.add_argument("--root", default=base.root_dir, help="root directory that contains session folders")
+    parser.add_argument("--root", default= str(Path(base.root_dir)/2603), help="root directory that contains session folders")
     parser.add_argument("--cctv-id", default=base.cctv_id)
     parser.add_argument("--mode", default=base.mode)
     parser.add_argument("--width", type=int, default=base.width)
