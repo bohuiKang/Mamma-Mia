@@ -107,8 +107,7 @@
 
   /* 선택자 우선순위를 높여 !important 없이 적용 (유지보수성 향상) */
   .dark .custom-scrollbar::-webkit-scrollbar-thumb {
-    background-color: oklch(0.5 0.1 260);
-    /* 조금 더 밝은 색상으로 변경 */
+    background-color: oklch(0.35 0.06 260);
     /* 명확한 다크 네이비 */
     border-radius: 10px;
     border: 2px solid transparent;
