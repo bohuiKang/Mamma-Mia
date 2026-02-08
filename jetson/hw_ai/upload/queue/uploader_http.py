@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Optional
 
+from datetime import datetime, timezone, timedelta
 import requests
 
 
@@ -58,6 +59,68 @@ def _guess_thumb_mime(thumb_fp: Path) -> str:
     return "application/octet-stream"
 
 
+# ------------------------------------------------------------
+# TIMEDBG: verify what timestamp fields we are actually sending
+# (prints only; does not change upload behavior)
+# ------------------------------------------------------------
+_KST = timezone(timedelta(hours=9))
+
+
+def _classify_epoch(v: Any) -> str:
+    try:
+        iv = int(v)
+    except Exception:
+        return "non-int"
+    n = len(str(abs(iv)))
+    if n >= 13:
+        return "ms"
+    if n == 10:
+        return "sec"
+    return f"len={n}"
+
+
+def _to_kst_str(v: Any) -> str:
+    try:
+        iv = int(v)
+    except Exception:
+        return "n/a"
+
+    kind = _classify_epoch(iv)
+    try:
+        if kind == "ms":
+            dt = datetime.fromtimestamp(iv / 1000.0, tz=_KST)
+        elif kind == "sec":
+            dt = datetime.fromtimestamp(iv, tz=_KST)
+        else:
+            return "n/a"
+        return dt.strftime("%Y-%m-%d %H:%M:%S")
+    except Exception:
+        return "n/a"
+
+
+def _dump_time_fields(tag: str, meta: Dict[str, Any]) -> None:
+    keys = [
+        # epoch timeline (expected)
+        "start_ts_ms", "end_ts_ms",
+        "event_start_ts_ms", "event_end_ts_ms",
+        "ingest_ts_ms",
+        # preserved "real ms" if producer workaround is on
+        "start_ts_epoch_ms", "end_ts_epoch_ms",
+        "event_start_ts_epoch_ms", "event_end_ts_epoch_ms",
+        "ingest_ts_epoch_ms",
+        # source timeline (NOT epoch) - if consumer treats these as epoch, it'll show 1970
+        "clip_start_time", "clip_end_time",
+        "source_window_start_msec", "source_window_end_msec",
+        "source_window_start_pos_frames", "source_window_end_pos_frames",
+    ]
+
+    print(f"\n[UPLOAD/TIMEDBG] {tag}", flush=True)
+    for k in keys:
+        if k in meta:
+            v = meta.get(k)
+            print(f"  - {k}: {v} ({_classify_epoch(v)}) kst={_to_kst_str(v)}", flush=True)
+
+
 @dataclass
 class HttpUploaderConfig:
     endpoint: str
@@ -88,14 +151,16 @@ class HttpUploader:
                 return UploadResult(ok=False, error_type="unknown", error_message="thumb image missing")
 
             raw_meta: Dict[str, Any] = json.loads(meta_fp.read_text(encoding="utf-8"))
+            _dump_time_fields("raw_meta (from file)", raw_meta)
 
             # SSOT normalize (있으면 적용)
             try:
                 from hw_ai.clip.clip_writer import normalize_meta_for_central  # type: ignore
-
                 meta = normalize_meta_for_central(raw_meta)
             except Exception:
                 meta = dict(raw_meta)
+
+            _dump_time_fields("meta (after normalize_meta_for_central)", meta)
 
             # (현재 로직 유지) 중앙 기준 최소 필드 체크
             missing = [k for k in ("bbox", "edge_score", "complete") if k not in meta]
@@ -136,10 +201,17 @@ class HttpUploader:
             # ----------------------------
             # multipart body
             # ----------------------------
-            meta['complete'] = complete
+            meta["complete"] = complete
             meta_json_str = json.dumps(meta, ensure_ascii=False)
+
+            # sanity: confirm what we're about to send (roundtrip)
+            try:
+                _dump_time_fields("meta_json_str (roundtrip just before send)", json.loads(meta_json_str))
+            except Exception:
+                pass
+
             data = {"meta_json": meta_json_str}
-            
+
             with thumb_fp.open("rb") as thumb_f, clip_fp.open("rb") as clip_f:
                 files = {
                     "thumbnail_image": (thumb_fp.name, thumb_f, _guess_thumb_mime(thumb_fp)),

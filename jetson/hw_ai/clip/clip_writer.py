@@ -442,6 +442,15 @@ class EventClipSession:
             meta = asdict(self.meta)
             meta = normalize_meta_for_central(meta)
 
+
+            # TEMP WORKAROUND (consumer bug): some consumers treat *_ts_ms as epoch seconds.
+            # Swap: keep real epoch ms in *_ts_epoch_ms, and put seconds into *_ts_ms to avoid 1970 display.
+            for k in ("start_ts_ms", "end_ts_ms", "event_start_ts_ms", "event_end_ts_ms", "ingest_ts_ms"):
+                v = meta.get(k, None)
+                if isinstance(v, (int, float)):
+                    meta[k.replace("_ts_ms", "_ts_epoch_ms")] = int(v)  # preserve real epoch ms
+                    meta[k] = int(v) // 1000  # overwrite with epoch seconds for buggy consumers
+
             if not meta.get("cctv_id"):
                 raise ValueError("meta.json missing required field: cctv_id")
 
