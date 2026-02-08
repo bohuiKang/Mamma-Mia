@@ -6,6 +6,7 @@ from datetime import datetime
 from pathlib import Path
 import cv2
 import aiofiles
+from concurrent.futures import ThreadPoolExecutor
 
 # 상대 경로 임포트를 위해 경로 추가
 import sys
@@ -23,6 +24,10 @@ from MA.backend_utils import send_completion_signal
 logger = logging.getLogger(__name__)
 # 디버그 레벨 로깅을 원할 경우 아래 주석 해제
 # logger.setLevel(logging.DEBUG)
+
+# --- ThreadPoolExecutor (NEW) ---
+# I/O-bound 및 CPU-bound 동기 작업을 위한 전용 스레드 풀
+executor = ThreadPoolExecutor(max_workers=30)
 
 
 # --- Configuration ---
@@ -70,7 +75,7 @@ async def process_one_event(
             logger.info(f"[Task:{event_uid}] Generating new query for search_id={search_id}")
             loop = asyncio.get_running_loop()
             english_query = await loop.run_in_executor(
-                None, generate_siglip_query, raw_text
+                executor, generate_siglip_query, raw_text
             )
             await redis_client.rd.hset(search_key, "english_query", english_query)
             await redis_client.rd.expire(search_key, 86400)
@@ -102,7 +107,7 @@ async def process_one_event(
         logger.info(f"[Task:{event_uid}] Running SigLIP filtering...")
         loop = asyncio.get_running_loop()
         siglip_score = await loop.run_in_executor(
-            None, siglip.predict, cropped_img_np, english_query
+            executor, siglip.predict, cropped_img_np, english_query
         )
         siglip_score = float(siglip_score)
         current_threshold = float(getattr(settings, "SIGLIP_THRESHOLD", 0.3))
@@ -121,7 +126,7 @@ async def process_one_event(
         # --- 6. ReID 벡터 추출 ---
         logger.info(f"[Task:{event_uid}] Running ReID feature extraction...")
         vector_bytes = await loop.run_in_executor(
-            None, reid.extract_vector, cropped_img_np
+            executor, reid.extract_vector, cropped_img_np
         )
         if not vector_bytes:
             logger.error(f"[Task:{event_uid}] Feature vector extraction failed. Discarding.")
@@ -133,7 +138,7 @@ async def process_one_event(
             clip_binary = await f.read()
         
         send_result = await loop.run_in_executor(
-            None,
+            executor,
             lambda: send_to_backend(
                 auth_token=auth_key,
                 metadata=event_data,
@@ -156,7 +161,7 @@ async def process_one_event(
                 cctv_id = event_data.get("cctv_id")
                 logger.info(f"[Task:{event_uid}] 'complete' flag is set. Sending completion signal for cctv '{cctv_id}'.")
                 await loop.run_in_executor(
-                    None,
+                    executor,
                     lambda: send_completion_signal(
                         search_id=search_id,
                         cctv_id=cctv_id,

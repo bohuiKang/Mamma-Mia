@@ -80,18 +80,48 @@ async def start_worker():
 
     async def process_messages(stream_name, messages):
         """Helper to process a batch of messages from a stream."""
-        print("잘 되고 있니?")
+        print("[RUNNER_DEBUG] process_messages: Starting...")
         for msg_id, msg_data in messages:
-            deliveries = await get_delivery_count(stream_name, group, msg_id) # Await call
-            if await _maybe_dlq_and_ack(stream=stream_name, group=group, msg_id=msg_id, msg_data=msg_data, deliveries=deliveries, reason="readgroup:exceeded"): # Await call
-                continue
+            print(f"[RUNNER_DEBUG] process_messages: Loop for msg_id={msg_id}")
+            
+            print(f"[RUNNER_DEBUG] process_messages: BEFORE await get_delivery_count (1)")
+            deliveries = await get_delivery_count(stream_name, group, msg_id)
+            print(f"[RUNNER_DEBUG] process_messages: AFTER await get_delivery_count (1), deliveries={deliveries}")
 
-            ok = await process_one_event(siglip=siglip, reid=reid, stream_name=stream_name, msg_id=msg_id, msg_data=msg_data)
+            print(f"[RUNNER_DEBUG] process_messages: BEFORE await _maybe_dlq_and_ack (1)")
+            if await _maybe_dlq_and_ack(stream=stream_name, group=group, msg_id=msg_id, msg_data=msg_data, deliveries=deliveries, reason="readgroup:exceeded"):
+                print(f"[RUNNER_DEBUG] process_messages: AFTER await _maybe_dlq_and_ack (1) - SKIPPED")
+                continue
+            print(f"[RUNNER_DEBUG] process_messages: AFTER await _maybe_dlq_and_ack (1) - CONTINUING")
+
+            ok = False
+            try:
+                print(f"[RUNNER_DEBUG] process_messages: BEFORE await asyncio.wait_for(process_one_event)")
+                ok = await asyncio.wait_for(
+                    process_one_event(siglip=siglip, reid=reid, stream_name=stream_name, msg_id=msg_id, msg_data=msg_data),
+                    timeout=float(getattr(settings, "WORKER_TASK_TIMEOUT_SEC", 60))
+                )
+                print(f"[RUNNER_DEBUG] process_messages: AFTER await asyncio.wait_for(process_one_event), ok={ok}")
+            except asyncio.TimeoutError:
+                print(f"❌ [Task:{msg_id}] Processing timed out after {getattr(settings, 'WORKER_TASK_TIMEOUT_SEC', 60)} seconds.")
+                ok = False
+            except Exception as e: # Catch other exceptions during processing
+                print(f"⚠️ [Task:{msg_id}] Error during process_one_event: {e}")
+                ok = False
+            
             if ok:
-                await redis_client.rd.xack(stream_name, group, msg_id) # Await xack and access via redis_client.rd
+                print(f"[RUNNER_DEBUG] process_messages: BEFORE await redis_client.rd.xack")
+                await redis_client.rd.xack(stream_name, group, msg_id)
+                print(f"[RUNNER_DEBUG] process_messages: AFTER await redis_client.rd.xack")
             else:
-                deliveries2 = await get_delivery_count(stream_name, group, msg_id) # Await call
-                await _maybe_dlq_and_ack(stream=stream_name, group=group, msg_id=msg_id, msg_data=msg_data, deliveries=deliveries2, reason="readgroup:failed") # Await call
+                print(f"[RUNNER_DEBUG] process_messages: BEFORE await get_delivery_count (2)")
+                deliveries2 = await get_delivery_count(stream_name, group, msg_id)
+                print(f"[RUNNER_DEBUG] process_messages: AFTER await get_delivery_count (2), deliveries={deliveries2}")
+
+                print(f"[RUNNER_DEBUG] process_messages: BEFORE await _maybe_dlq_and_ack (2)")
+                await _maybe_dlq_and_ack(stream=stream_name, group=group, msg_id=msg_id, msg_data=msg_data, deliveries=deliveries2, reason="readgroup:failed_or_timeout")
+                print(f"[RUNNER_DEBUG] process_messages: AFTER await _maybe_dlq_and_ack (2)")
+        print("[RUNNER_DEBUG] process_messages: Finished.")
 
 
     while True:
@@ -99,39 +129,63 @@ async def start_worker():
             # 1. Autoclaim 처리 (기존 로직 유지)
             now = time.time()
             if now - last_autoclaim_ts >= autoclaim_interval_sec:
+                print("[RUNNER_DEBUG] MainLoop: Checking for autoclaim...")
                 last_autoclaim_ts = now
                 for stream in (s_rt, s_past):
-                    claimed = await autoclaim_pending(stream, group, consumer, idle_ms=idle_ms, count=claim_count) # Await call
+                    print(f"[RUNNER_DEBUG] MainLoop: BEFORE await autoclaim_pending for {stream}")
+                    claimed = await autoclaim_pending(stream, group, consumer, idle_ms=idle_ms, count=claim_count)
+                    print(f"[RUNNER_DEBUG] MainLoop: AFTER await autoclaim_pending for {stream}, found {len(claimed)} claimed messages.")
                     if claimed:
+                        print(f"[RUNNER_DEBUG] MainLoop: BEFORE await process_messages for claimed")
                         await process_messages(stream, claimed)
+                        print(f"[RUNNER_DEBUG] MainLoop: AFTER await process_messages for claimed")
 
             # 2. 비율 기반 스트림 읽기
+            rt_resp = None # Ensure rt_resp is defined
             # 2-1. Realtime 스트림에서 설정된 비율만큼 non-blocking으로 읽기
             if rt_ratio > 0:
-                print(f"[DEBUG Runner] Reading from {s_rt} (non-blocking)...")
-                rt_resp = await readgroup_one(s_rt, group, consumer, block_ms=0, count=rt_ratio)
+                print(f"[RUNNER_DEBUG] MainLoop: BEFORE await readgroup_one for {s_rt}")
+                try:
+                    rt_resp = await asyncio.wait_for(
+                        readgroup_one(s_rt, group, consumer, block_ms=0, count=rt_ratio),
+                        timeout=5.0
+                    )
+                except asyncio.TimeoutError:
+                    print(f"❌ [RUNNER_DEBUG] MainLoop: TIMEOUT while reading from {s_rt}!")
+                    rt_resp = None
+                print(f"[RUNNER_DEBUG] MainLoop: AFTER await readgroup_one for {s_rt}, response: {'Yes' if rt_resp else 'No'}")
                 if rt_resp:
-                    print(f"[DEBUG Runner] Found {len(rt_resp[0][1])} messages in {s_rt}.") # Assuming rt_resp[0][1] is messages list
                     for stream_name, messages in rt_resp:
+                        print(f"[RUNNER_DEBUG] MainLoop: BEFORE await process_messages for {stream_name}")
                         await process_messages(stream_name, messages)
-                else:
-                    print(f"[DEBUG Runner] No new messages in {s_rt}.")
+                        print(f"[RUNNER_DEBUG] MainLoop: AFTER await process_messages for {stream_name}")
 
-
+            past_resp = None # Ensure past_resp is defined
             if past_ratio > 0:
                 block_time = 0 if rt_resp else 1000
-                print(f"[DEBUG Runner] Reading from {s_past} (block_ms={block_time})...")
-                past_resp = await readgroup_one(s_past, group, consumer, block_ms=block_time, count=past_ratio)
+                print(f"[RUNNER_DEBUG] MainLoop: BEFORE await readgroup_one for {s_past} (block_ms={block_time})")
+                try:
+                    past_resp = await asyncio.wait_for(
+                        readgroup_one(s_past, group, consumer, block_ms=block_time, count=past_ratio),
+                        timeout=5.0
+                    )
+                except asyncio.TimeoutError:
+                    print(f"❌ [RUNNER_DEBUG] MainLoop: TIMEOUT while reading from {s_past}!")
+                    past_resp = None
+
+                print(f"[RUNNER_DEBUG] MainLoop: AFTER await readgroup_one for {s_past}, response: {'Yes' if past_resp else 'No'}")
                 if past_resp:
-                    print(f"[DEBUG Runner] Found {len(past_resp[0][1])} messages in {s_past}.") # Assuming past_resp[0][1] is messages list
                     for stream_name, messages in past_resp:
+                        print(f"[RUNNER_DEBUG] MainLoop: BEFORE await process_messages for {stream_name}")
                         await process_messages(stream_name, messages)
-                else:
-                    print(f"[DEBUG Runner] No new messages in {s_past}.")
+                        print(f"[RUNNER_DEBUG] MainLoop: AFTER await process_messages for {stream_name}")
 
             # 두 스트림 모두 읽을 내용이 없으면 잠시 대기
             if not rt_resp and not past_resp:
-                 await asyncio.sleep(0.01) # Use asyncio.sleep for async functions
+                print(f"[RUNNER_DEBUG] MainLoop: No messages found in any stream. Sleeping.")
+                print(f"[RUNNER_DEBUG] MainLoop: BEFORE await asyncio.sleep(0.01)")
+                await asyncio.sleep(0.01)
+                print(f"[RUNNER_DEBUG] MainLoop: AFTER await asyncio.sleep(0.01)")
 
         except Exception as e:
             print(f"⚠️ Worker loop error: {e}")

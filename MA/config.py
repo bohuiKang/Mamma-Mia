@@ -78,7 +78,7 @@ class Settings:
     # ----------------------------
     STREAM_GROUP = os.getenv("STREAM_GROUP", "ai_workers")
     STREAM_CONSUMER = os.getenv("STREAM_CONSUMER", "worker-1")
-    STREAM_AUTOCLAIM_IDLE_MS = int(os.getenv("STREAM_AUTOCLAIM_IDLE_MS", "60000"))
+    STREAM_AUTOCLAIM_IDLE_MS = int(os.getenv("STREAM_AUTOCLAIM_IDLE_MS", "10000"))
     STREAM_AUTOCLAIM_COUNT = int(os.getenv("STREAM_AUTOCLAIM_COUNT", "10"))
 
     # ----------------------------
@@ -90,7 +90,12 @@ class Settings:
     # ----------------------------
     # 스케줄링 비율 (runner.py) (새로 추가)
     # ----------------------------
-    REALTIME_STREAM_RATIO = int(os.getenv("REALTIME_STREAM_RATIO", 5)) # realtime 스트림에서 한 번에 읽을 메시지 수
+    REALTIME_STREAM_RATIO = int(os.getenv("REALTIME_STREAM_RATIO", 3)) # realtime 스트림에서 한 번에 읽을 메시지 수
     PAST_STREAM_RATIO = int(os.getenv("PAST_STREAM_RATIO", 1)) # past 스트림에서 한 번에 읽을 메시지 수
     
+    # ----------------------------
+    # Worker Settings (새로 추가)
+    # ----------------------------
+    WORKER_TASK_TIMEOUT_SEC = int(os.getenv("WORKER_TASK_TIMEOUT_SEC", 5)) # 단일 워커 태스크 최대 허용 시간
+
 settings = Settings()
