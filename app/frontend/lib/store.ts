@@ -1,7 +1,7 @@
 "use client";
 
 import { create } from "zustand";
-import { persist, createJSONStorage } from "zustand/middleware";
+import { persist } from "zustand/middleware";
 import type {
   CCTVCamera,
   CircleSelection,
@@ -409,7 +409,7 @@ export const useSearchStore = create<SearchStore>()(
 
 
       // 브라우저 로컬 저장소에 저장될 상태 범위 정의 (새로고침 시 유지)
-      // 세선 스토리지를 사용하여 브라우저 종료 시 탐색 상태 초기화 (리뷰 반영)
+      // 시간 관련 설정은 매번 접속/새로고침 시 새로 갱신되도록 저장 대상에서 제외
       partialize: (state) => ({
         searchHistory: state.searchHistory,
         favorites: state.favorites,
@@ -417,14 +417,7 @@ export const useSearchStore = create<SearchStore>()(
         pastCandidates: state.pastCandidates,
         realtimeCandidates: state.realtimeCandidates,
         selectedCctvIds: state.selectedCctvIds,
-        isSearching: state.isSearching,
-        isExploring: state.isExploring,
-        query: state.query,
-        startDateTime: state.startDateTime,
-        endDateTime: state.endDateTime,
-        useCurrentTime: state.useCurrentTime,
       }),
-      storage: createJSONStorage(() => sessionStorage),
     }
   )
 );

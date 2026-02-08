@@ -8,7 +8,6 @@ import { Bell } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { RealtimeNotification } from "@/components/ui/realtime-notification";
-import { cn } from "@/lib/utils";
 
 export default function HomePage() {
   const { isSearching, realtimeCandidates, currentSearchId } = useSearchStore();
@@ -61,12 +60,7 @@ export default function HomePage() {
           />
 
           {isSearching && (
-            <div
-              className={cn(
-                "absolute bottom-8 flex flex-col gap-4 pointer-events-auto z-50 transition-all duration-300",
-                isSidebarCollapsed ? "left-[96px]" : "left-[412px]"
-              )}
-            >
+            <div className="absolute bottom-8 left-8 flex flex-col gap-4 pointer-events-auto">
               <div className="flex items-center gap-4 px-6 py-4 bg-slate-900/80 backdrop-blur-xl rounded-[24px] border border-white/10 shadow-2xl">
                 <span className="relative flex h-4 w-4">
                   <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-orange-500 opacity-75" />

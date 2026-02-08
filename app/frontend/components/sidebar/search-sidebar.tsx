@@ -21,7 +21,6 @@ import {
   Clock,
   MapPin,
   Check,
-  RotateCcw,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import Image from "next/image";
@@ -118,14 +117,10 @@ export function SearchSidebar({ isCollapsed = false, onToggleCollapse }: SearchS
     cameras,
     hasInteractedWithTime,
     setHasInteractedWithTime,
-    resetStore,
   } = useSearchStore();
 
-  // 시간 범위 유효성 검사: 시작 시간이 종료 시간보다 이전인지 확인
-  const isTimeRangeValid = !startDateTime || useCurrentTime || !endDateTime || new Date(startDateTime) <= new Date(endDateTime);
   const isStep1Complete = query.trim().length > 0;
-  // 챕터 2 완료 조건: 시간 입력이 있고, 범위가 유효해야 함
-  const isStep2Complete = hasInteractedWithTime && !!startDateTime && (useCurrentTime || !!endDateTime) && isTimeRangeValid;
+  const isStep2Complete = hasInteractedWithTime && !!startDateTime && (useCurrentTime || !!endDateTime);
   const isStep3Complete = selectedCctvIds.length > 0 || circles.length > 0;
 
   const completedStepsCount = [isStep1Complete, isStep2Complete, isStep3Complete].filter(Boolean).length;
@@ -148,11 +143,6 @@ export function SearchSidebar({ isCollapsed = false, onToggleCollapse }: SearchS
       alert("시작 시간을 선택해주세요.");
       return;
     }
-    // 시작 시간이 종료 시간보다 늦은 경우 탐색 방지
-    if (!useCurrentTime && endDateTime && new Date(startDateTime) > new Date(endDateTime)) {
-      alert("시작 시간이 종료 시간보다 늦을 수 없습니다.");
-      return;
-    }
     if (selectedCctvIds.length === 0) {
       alert("최소 하나의 CCTV를 선택해주세요.");
       return;
@@ -171,7 +161,7 @@ export function SearchSidebar({ isCollapsed = false, onToggleCollapse }: SearchS
   if (isCollapsed) {
     return (
       <aside
-        className="w-16 h-full bg-[#0f172a] border-r border-white/5 flex flex-col items-center py-6 z-40 relative"
+        className="w-16 h-full bg-slate-900/40 backdrop-blur-2xl border-r border-white/5 flex flex-col items-center py-6"
         aria-label="Sidebar collapsed"
       >
         <Button
@@ -229,30 +219,14 @@ export function SearchSidebar({ isCollapsed = false, onToggleCollapse }: SearchS
               </div>
             </div>
           </div>
-          <div className="flex items-center gap-1">
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => {
-                if (window.confirm("모든 탐색 입력값을 초기화하시겠습니까?")) {
-                  resetStore();
-                }
-              }}
-              className="hover:bg-white/5 text-slate-500 rounded-xl h-8 w-8"
-              title="검색 조건 초기화"
-              disabled={isSearching}
-            >
-              <RotateCcw className="w-4 h-4" />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={onToggleCollapse}
-              className="hover:bg-white/5 text-slate-500 rounded-xl h-8 w-8"
-            >
-              <ChevronLeft className="w-5 h-5" />
-            </Button>
-          </div>
+          <Button
+            variant="ghost"
+            size="icon"
+            onClick={onToggleCollapse}
+            className="hover:bg-white/5 text-slate-500 rounded-xl"
+          >
+            <ChevronLeft className="w-5 h-5" />
+          </Button>
         </div>
 
         {/* Progress Bar Section */}
@@ -337,14 +311,11 @@ export function SearchSidebar({ isCollapsed = false, onToggleCollapse }: SearchS
                     lang="ko-KR"
                     min="2000-01-01T00:00"
                     max="2099-12-31T23:59"
-                    /* [향후 업데이트 예정] 사용자의 직접 타이핑 입력을 차단하고 캘린더 피커 사용을 유도합니다. */
-                    onKeyDown={(e) => e.preventDefault()}
-                    onClick={(e) => (e.target as any).showPicker?.()}
                     onChange={(e) => {
                       setStartDateTime(e.target.value);
                       setHasInteractedWithTime(true);
                     }}
-                    className="w-full px-4 py-2.5 bg-slate-900/50 border border-white/5 rounded-xl text-white text-xs focus:ring-1 focus:ring-emerald-500/40 transition-all outline-none cursor-pointer"
+                    className="w-full px-4 py-2.5 bg-slate-900/50 border border-white/5 rounded-xl text-white text-xs focus:ring-1 focus:ring-emerald-500/40 transition-all outline-none"
                     disabled={isSearching}
                   />
                 </div>
@@ -377,22 +348,16 @@ export function SearchSidebar({ isCollapsed = false, onToggleCollapse }: SearchS
                     lang="ko-KR"
                     min="2000-01-01T00:00"
                     max="2099-12-31T23:59"
-                    /* [향후 업데이트 예정] 사용자의 직접 타이핑 입력을 차단하고 캘린더 피커 사용을 유도합니다. */
-                    onKeyDown={(e) => e.preventDefault()}
-                    onClick={(e) => (e.target as any).showPicker?.()}
                     onChange={(e) => {
                       setEndDateTime(e.target.value);
                       setHasInteractedWithTime(true);
                     }}
-                    className="w-full px-4 py-2.5 bg-slate-900/50 border border-white/5 rounded-xl text-white text-xs focus:ring-1 focus:ring-emerald-500/40 transition-all outline-none disabled:opacity-20 cursor-pointer"
+                    className="w-full px-4 py-2.5 bg-slate-900/50 border border-white/5 rounded-xl text-white text-xs focus:ring-1 focus:ring-emerald-500/40 transition-all outline-none disabled:opacity-20"
                     disabled={isSearching || useCurrentTime}
                   />
 
-                  {!isTimeRangeValid && startDateTime && endDateTime && !useCurrentTime && (
-                    <p className="text-[9px] text-slate-500 font-medium mt-2 pl-1">
-                      * 시작 시간이 종료 시간보다 늦을 수 없습니다.
-                    </p>
-                  )}
+
+
                 </div>
               </div>
             </section>
