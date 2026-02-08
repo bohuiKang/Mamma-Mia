@@ -187,6 +187,10 @@ output/
 # Docker PostgreSQL data
 app/docker/pgdata/
 
+# 중앙 ai 로컬 스토리지
+storage
+test
+
 # Media
 *.mp4
 
