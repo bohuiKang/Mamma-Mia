@@ -14,12 +14,12 @@ from database import init_db
 app = FastAPI(title="MAMMA-MIA API", version="1.0.0")
 
 # 환경/원본 처리
-ENV = os.getenv("ENV", "development").lower()   # "production"일 때 더 엄격하게
+ENV = os.getenv("ENV", "development").strip().lower()   # "production"일 때 더 엄격하게
 raw = os.getenv("ALLOWED_ORIGINS", "").strip()
 allowed_origins = [o.strip() for o in raw.split(",") if o.strip()]
 
-# 개발 편의를 위한 기본값
-if ENV != "production" and not allowed_origins:
+# 개발 편의를 위한 기본값 (ENV 가 development 일 때만 fallback 허용)
+if ENV == "development" and not allowed_origins:
     allowed_origins = ["http://localhost:3000"]
 
 # 운영 환경 검증: production에서는 반드시 명시적 origin을 요구
