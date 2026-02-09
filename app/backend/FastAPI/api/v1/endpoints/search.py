@@ -137,8 +137,11 @@ async def start_search(request: SearchStartRequest, background_tasks: Background
     # Edge 장치들에게 탐색 작업 명령 전송 (비동기)
     background_tasks.add_task(notify_edge_devices, request.search_id, request.search_params, auth_token)
 
-    # [테스트/시연용 데모 로직] 시연을 위해 항상 가짜 데이터를 실시간처럼 쏴줍니다. (기본값: 상시 활성화)
-    background_tasks.add_task(run_demo_search, request.search_id)
+    # [테스트/시연용 데모 로직] 시연을 위해 가짜 데이터를 실시간처럼 쏴줍니다.
+    # 운영(production) 환경에서는 보안 및 데이터 정합성을 위해 실행하지 않습니다.
+    ENV = os.getenv("ENV", "development").lower()
+    if ENV != "production":
+        background_tasks.add_task(run_demo_search, request.search_id)
 
     return {"message": "Search started", "search_id": request.search_id, "auth_token": auth_token}
 
