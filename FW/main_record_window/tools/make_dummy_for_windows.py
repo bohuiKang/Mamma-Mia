@@ -131,8 +131,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--src-dir",
-        default=r"C:\workspace\AIOT_project\dummy_data",
-        help="dummy video directory path (default: C:\\workspace\\AIOT_project\\dummy_data)",
+        default=r"C:\workspace\AIOT_project\dummy_data_team",
+        help="dummy video directory path (default: C:\workspace\AIOT_project\dummy_data_team)",
     )
     args = parser.parse_args()
 
