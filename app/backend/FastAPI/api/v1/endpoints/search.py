@@ -25,7 +25,7 @@ import traceback
 logger = logging.getLogger("uvicorn.error")
 
 from database import get_session, engine
-from models import SearchSession, AuditLog, User, Candidate, CandidateImage, CandidateClip, CCTV, RealtimeCandidate
+from models import SearchSession, AuditLog, User, Candidate, CandidateImage, CandidateClip, CCTV, RealtimeCandidate, get_current_time
 from schemas import SearchSessionRead, SearchCreate, SearchStartRequest, SearchStartParams, AICallbackRequest, CandidateRead, CCTVRead, SearchCompleteRequest, SearchCompleteWrapper
 from dependencies import get_current_user
 
@@ -110,13 +110,12 @@ async def start_search(request: SearchStartRequest, background_tasks: Background
         start_time = datetime.fromisoformat(request.search_params.time_range.search_start_time.replace('Z', '+00:00'))
         end_time = datetime.fromisoformat(request.search_params.time_range.search_end_time.replace('Z', '+00:00'))
     except:
-        start_time = end_time = datetime.now()
+        start_time = end_time = get_current_time()
 
-    auth_token = secrets.token_urlsafe(32)
     auth_token = secrets.token_urlsafe(32)
     # [보안 강화] 토큰은 해시화하여 저장 (AI 콜백 성능을 위해 SHA-256 사용)
     auth_token_hash = hash_token(auth_token)
-    token_expires_at = datetime.now() + timedelta(hours=1)
+    token_expires_at = get_current_time() + timedelta(hours=1)
 
     new_session = SearchSession(
         search_id=request.search_id,
@@ -125,7 +124,7 @@ async def start_search(request: SearchStartRequest, background_tasks: Background
         cctvs=request.search_params.cctv_ids,
         search_start_time=start_time,
         search_end_time=end_time,
-        request_time=datetime.now(),
+        request_time=get_current_time(),
         auth_token_hash=auth_token_hash,
         token_expires_at=token_expires_at,
         extra_metadata=request.search_params.extra_metadata # [추가]
@@ -137,11 +136,163 @@ async def start_search(request: SearchStartRequest, background_tasks: Background
     # Edge 장치들에게 탐색 작업 명령 전송 (비동기)
     background_tasks.add_task(notify_edge_devices, request.search_id, request.search_params, auth_token)
 
-    # [테스트용 데모 로직] development 환경인 경우 가짜 데이터를 실시간처럼 쏴줍니다.
-    if os.getenv("ENV", "development").lower() == "development":
+    # [수정] 개발 환경(development)인 경우에만 템플릿 이미지를 활용한 더미 시뮬레이션을 실행합니다.
+    ENV = os.getenv("ENV", "development").strip().lower()
+    if ENV == "development":
         background_tasks.add_task(run_demo_search, request.search_id)
 
     return {"message": "Search started", "search_id": request.search_id, "auth_token": auth_token}
+
+async def run_demo_search(search_id: str):
+    """
+    [개발자 가이드] 개발 환경(ENV=development)에서 AI 엔진 없이 UI/UX를 테스트하기 위한 시뮬레이터입니다.
+    - storage/candidates/template 폴더의 이미지를 활용합니다.
+    - 첫 번째 데이터는 '실시간 모드(Priority 1)'로, 이후는 '과거 분석(Priority 2)'으로 생성됩니다.
+    """
+    from database import engine
+    from sqlmodel import Session as SQLSession
+    import time
+    
+    # 1. 초반 대기 (세션 생성 및 지도 전환 대기)
+    await asyncio.sleep(2)
+    
+    with SQLSession(engine) as db:
+        session = db.exec(select(SearchSession).where(SearchSession.search_id == search_id)).first()
+        if not session: return
+
+        # template 경로 설정
+        current_path = Path(__file__).resolve()
+        fastapi_root = current_path.parents[3] 
+        candidates_root = fastapi_root / "storage" / "candidates"
+        template_dir = candidates_root / "sample_template"
+        target_dir = candidates_root / search_id
+        
+        # [추가] template 폴더가 없고 zip 파일이 있으면 자동으로 압축 해제
+        if not template_dir.exists():
+            zip_path = candidates_root / "sample_template.zip"
+            if zip_path.exists():
+                import zipfile
+                print(f"[Demo Mode] Unzipping {zip_path} to {template_dir}...")
+                os.makedirs(template_dir, exist_ok=True)
+                with zipfile.ZipFile(zip_path, 'r') as zip_ref:
+                    zip_ref.extractall(template_dir)
+                print(f"[Demo Mode] Unzip complete.")
+        
+        os.makedirs(target_dir / "images", exist_ok=True)
+        os.makedirs(target_dir / "clips", exist_ok=True)
+        
+        demo_json_path = template_dir / "demo_data.json"
+        if not demo_json_path.exists():
+            print(f"[Demo Mode] Aborted: {demo_json_path} not found")
+            return
+            
+        with open(demo_json_path, "r") as f:
+            demo_data = json.load(f)
+
+        for i, item in enumerate(demo_data):
+            # 간격 조절 (실제 AI 서버가 분석하여 결과가 하나씩 들어오는 느낌 재현)
+            await asyncio.sleep(1.5)
+            
+            uid = item["uid"]
+            cctv_id = item["cam"]
+            score = item["score"]
+            # [수정] 첫 번째 아이템은 무조건 실시간 발견(Priority 1)으로 설정
+            priority = 1 if i == 0 else 2
+            
+            # [수정] event_uid가 DB에서 Unique 제약 조건이 있으므로, 
+            # 여러 번 검색해도 충돌나지 않도록 search_id를 접두사로 붙여서 유니크하게 만듭니다.
+            unique_uid = f"{search_id}_{uid}"
+            
+            cctv_record = db.exec(select(CCTV).where(CCTV.cctv_id == cctv_id)).first()
+            cctv_db_id = cctv_record.id if cctv_record else None
+            
+            img_name = f"{uid}.{item['ext']}"
+            vid_name = f"{uid}.mp4"
+            
+            try:
+                shutil.copy2(template_dir / "images" / img_name, target_dir / "images" / img_name)
+                shutil.copy2(template_dir / "clips" / vid_name, target_dir / "clips" / vid_name)
+            except Exception as e:
+                print(f"[Demo Mode] Warning: Failed to copy {uid} assets - {e}")
+                continue
+
+            img_web = f"/storage/candidates/{search_id}/images/{img_name}"
+            vid_web = f"/storage/candidates/{search_id}/clips/{vid_name}"
+            
+            # [수정] naive datetime 대신 모델의 get_current_time(KST)을 사용하여 비교 에러 방지
+            # [수정] 상위에서 임포트한 get_current_time 사용
+            discovery_time = get_current_time()
+            
+            # DB 모델 선택 (Priority 1: RealtimeCandidate, Priority 2: Candidate)
+            if priority == 1:
+                entry = RealtimeCandidate(
+                    event_uid=unique_uid,
+                    search_session_id=session.id,
+                    cctv_db_id=cctv_db_id,
+                    cctv_id=cctv_id,
+                    edge_score=score,
+                    created_at=discovery_time
+                )
+            else:
+                entry = Candidate(
+                    event_uid=unique_uid,
+                    search_session_id=session.id,
+                    cctv_db_id=cctv_db_id,
+                    cctv_id=cctv_id,
+                    siglip_score=score,
+                    edge_score=score * 0.95,
+                    created_at=discovery_time
+                )
+            
+            db.add(entry)
+            db.flush()
+            db.refresh(entry)
+            
+            # 이미지/클립 정보 저장 (기존 ai_callback 로직과 동일)
+            img = CandidateImage(
+                candidate_id=entry.id if priority == 2 else None, 
+                realtime_candidate_id=entry.id if priority == 1 else None, 
+                web_image_path=img_web
+            )
+            db.add(img); db.flush(); db.refresh(img)
+            
+            clip = CandidateClip(
+                candidate_id=entry.id if priority == 2 else None,
+                realtime_candidate_id=entry.id if priority == 1 else None,
+                web_clip_path=vid_web,
+                thumbnail_image_id=img.id,
+                clip_start_time=discovery_time - timedelta(seconds=5),
+                clip_end_time=discovery_time + timedelta(seconds=5),
+                duration_sec=10.0,
+                priority=priority
+            )
+            db.add(clip)
+            db.commit()
+            
+            # 웹소켓 브로드캐스트 (프론트엔드 알림 UI 트리거)
+            await manager.broadcast({
+                "type": "new_candidate",
+                "priority": priority,
+                "search_id": search_id,
+                "candidate": {
+                    "id": unique_uid,
+                    "dbId": entry.id,
+                    "cameraId": cctv_id,
+                    "cameraName": cctv_record.label if cctv_record else cctv_id,
+                    "seen_at": discovery_time.isoformat(),
+                    "similarity": score,
+                    "thumbnailUrl": img_web,
+                    "videoUrl": vid_web,
+                    "duration": 10.0
+                }
+            }, search_id=search_id)
+
+        # 분석 종료 알림 시뮬레이션 (전체 로딩 바 종료 조건)
+        await asyncio.sleep(1)
+        await manager.broadcast({
+            "type": "search_complete",
+            "search_id": search_id
+        }, search_id=search_id)
 
 async def notify_edge_devices(search_id: str, params: SearchStartParams, auth_token: str):
     """
@@ -175,171 +326,6 @@ async def notify_edge_devices(search_id: str, params: SearchStartParams, auth_to
                     print(f"[Edge Notification] Success: {cctv_id}")
             except Exception as e:
                 print(f"[Edge Notification] Error to {cctv_id}: {str(e)}")
-
-async def run_demo_search(search_id: str):
-    """
-    [개발 모드 전용] 
-    탐색 시작 후 몇 초 간격으로 데모 데이터(images/clips)를 전송하여
-    실시간 수집 및 정렬 UI를 테스트할 수 있게 합니다.
-    """
-    ENV = os.getenv("ENV", "development").lower()
-    if ENV == "production":
-        return
-
-    logger.info(f"[Demo] Starting demo search for session: {search_id}")
-    await asyncio.sleep(2) # 프론트엔드 로딩 및 WebSocket 연결 대기
-    
-    template_dir = os.path.join("storage", "candidates", "template")
-    target_dir = os.path.join("storage", "candidates", search_id)
-    
-    try:
-        os.makedirs(os.path.join(target_dir, "images"), exist_ok=True)
-        os.makedirs(os.path.join(target_dir, "clips"), exist_ok=True)
-    except Exception as e:
-        logger.error(f"[Demo] Failed to create directories: {e}")
-        return
-
-    demo_items = [
-        {"cam": "CAM01", "uid": "CAM01_EVT20260129_001", "score": 0.95, "priority": 1},
-        {"cam": "CAM02", "uid": "CAM02_EVT20260129_002", "score": 0.88, "priority": 2},
-        {"cam": "CAM03", "uid": "CAM03_EVT20260129_003", "score": 0.72, "priority": 2},
-    ]
-
-    try:
-        with Session(engine) as db_sub:
-            # 1. 세션 확인 (재시도 로직 포함)
-            session = None
-            for _ in range(5):
-                session = db_sub.exec(select(SearchSession).where(SearchSession.search_id == search_id)).first()
-                if session: break
-                logger.info(f"[Demo] Waiting for session {search_id} to be committed...")
-                await asyncio.sleep(1)
-            
-            if not session:
-                logger.error(f"[Demo] Search session {search_id} not found in DB after retries.")
-                return
-
-            # 2. CCTV 시딩
-            for cam_id in ["CAM01", "CAM02", "CAM03"]:
-                existing_cctv = db_sub.exec(select(CCTV).where(CCTV.cctv_id == cam_id)).first()
-                if not existing_cctv:
-                    logger.info(f"[Demo] Creating missing CCTV: {cam_id}")
-                    new_cctv = CCTV(
-                        cctv_id=cam_id, 
-                        label=f"테스트 카메라 ({cam_id})", 
-                        x_pos=37.5 + (0.01 * int(cam_id[-1])), 
-                        y_pos=127.0 + (0.01 * int(cam_id[-1])), # 기존 더미 좌표 유지
-                        is_active=True
-                    )
-                    db_sub.add(new_cctv)
-            db_sub.commit()
-
-            # 3. 데이터 생성 및 전송 루프
-            for item in demo_items:
-                unique_uid = f"{search_id}_{item['uid']}"
-                discovery_time = datetime.now()
-                clip_start = discovery_time
-                clip_end = discovery_time + timedelta(seconds=10)
-                
-                # 파일 복사 (I/O 차단 방지를 위해 비동기 스레드에서 실행)
-                try:
-                    await asyncio.to_thread(
-                        shutil.copy2,
-                        os.path.join(template_dir, "images", f"{item['uid']}.jpg"), 
-                        os.path.join(target_dir, "images", f"{item['uid']}.jpg")
-                    )
-                    await asyncio.to_thread(
-                        shutil.copy2,
-                        os.path.join(template_dir, "clips", f"{item['uid']}.mp4"), 
-                        os.path.join(target_dir, "clips", f"{item['uid']}.mp4")
-                    )
-                except Exception as e:
-                    logger.warning(f"[Demo] File copy failed for {item['uid']}: {e}")
-
-                cctv = db_sub.exec(select(CCTV).where(CCTV.cctv_id == item["cam"])).first()
-                
-                if item["priority"] == 1:
-                    entry = RealtimeCandidate(
-                        event_uid=unique_uid, 
-                        search_session_id=session.id, 
-                        cctv_db_id=cctv.id if cctv else None, 
-                        cctv_id=item["cam"], 
-                        edge_score=0.85, 
-                        created_at=discovery_time
-                    )
-                else:
-                    import random
-                    dummy_vector = [random.uniform(-1, 1) for _ in range(512)]
-                    entry = Candidate(
-                        event_uid=unique_uid, 
-                        search_session_id=session.id, 
-                        cctv_db_id=cctv.id if cctv else None, 
-                        cctv_id=item["cam"], 
-                        siglip_score=item["score"], 
-                        edge_score=0.85, 
-                        embedding=dummy_vector,
-                        created_at=discovery_time
-                    )
-                
-                db_sub.add(entry)
-                db_sub.flush()
-                db_sub.refresh(entry)
-
-                img_web = f"/storage/candidates/{search_id}/images/{item['uid']}.jpg"
-                vid_web = f"/storage/candidates/{search_id}/clips/{item['uid']}.mp4"
-                
-                img = CandidateImage(
-                    candidate_id=entry.id if item["priority"] == 2 else None, 
-                    realtime_candidate_id=entry.id if item["priority"] == 1 else None, 
-                    web_image_path=img_web
-                )
-                db_sub.add(img)
-                db_sub.flush()
-                db_sub.refresh(img)
-
-                clip = CandidateClip(
-                    candidate_id=entry.id if item["priority"] == 2 else None, 
-                    realtime_candidate_id=entry.id if item["priority"] == 1 else None, 
-                    web_clip_path=vid_web, 
-                    thumbnail_image_id=img.id, 
-                    clip_start_time=clip_start, 
-                    clip_end_time=clip_end, 
-                    duration_sec=10.0, 
-                    priority=item["priority"]
-                )
-                db_sub.add(clip)
-                db_sub.commit() # 각 아이템별로 확정
-
-                # 웹소켓 브로드캐스트
-                await manager.broadcast({
-                    "type": "new_candidate", "priority": item["priority"], "search_id": search_id, 
-                    "candidate": {
-                        "id": unique_uid, 
-                        "dbId": entry.id, 
-                        "cameraId": item["cam"], 
-                        "cameraName": getattr(cctv, 'label', item["cam"]), 
-                        "seen_at": clip_start.isoformat(),
-                        "clip_start_time": clip_start.isoformat(),
-                        "clip_end_time": clip_end.isoformat(),
-                        "similarity": item["score"] if item["priority"] == 2 else 0, 
-                        "thumbnailUrl": img_web, 
-                        "videoUrl": vid_web, 
-                        "duration": 10.0
-                    }
-                }, search_id=search_id)
-                logger.info(f"[Demo] Broadcast new_candidate: {unique_uid}")
-                await asyncio.sleep(1.5)
-
-        # 탐색 종료 신호
-        await manager.broadcast({
-            "type": "search_complete", 
-            "search_id": search_id
-        }, search_id=search_id)
-        logger.info(f"[Demo] Search session {search_id} completed.")
-
-    except Exception as e:
-        logger.error(f"[Demo] Error: {e}")
-        logger.error(traceback.format_exc())
 
 @router.post("/stop", response_model=dict)
 async def stop_search(request: dict, db: Session = Depends(get_session), current_user: User = Depends(get_current_user)):
@@ -442,7 +428,7 @@ async def search_complete_callback(
     elif test_token:
         token = test_token
 
-    ENV = os.getenv("ENV", "development").lower()
+    ENV = os.getenv("ENV", "development").strip().lower()
     DEV_BYPASS_TOKEN = "mia-debug-token-2026"
 
     if not token:
@@ -461,11 +447,12 @@ async def search_complete_callback(
         if not verify_token_hash(token, session.auth_token_hash):
             raise HTTPException(status_code=403, detail="잘못된 인증 토큰입니다.")
         
-        # [수정] naive datetime 비교 시 발생할 수 있는 TypeError 방지
-        current_now = datetime.now(timezone.utc)
+        # [수정] naive datetime 비교 시 발생할 수 있는 TypeError 방지 및 시간대 통일
+        current_now = get_current_time()
         expires_at = session.token_expires_at
         if expires_at and expires_at.tzinfo is None:
-            expires_at = expires_at.replace(tzinfo=timezone.utc)
+            # DB에서 가져온 시간이 Naive한 경우 get_current_time과 동일한 KST 시간대 부여
+            expires_at = expires_at.replace(tzinfo=current_now.tzinfo)
             
         if expires_at and current_now > expires_at:
             raise HTTPException(status_code=403, detail="인증 토큰이 만료되었습니다. (TTL 초과)")
@@ -532,7 +519,7 @@ async def ai_callback(
         token = test_token
 
     # [개발 편의] 개발 모드에서 토큰이 전혀 없는 경우를 대비한 처리
-    ENV = os.getenv("ENV", "development").lower()
+    ENV = os.getenv("ENV", "development").strip().lower()
     DEV_BYPASS_TOKEN = "mia-debug-token-2026"
     
     if not token:
@@ -555,11 +542,12 @@ async def ai_callback(
         if not verify_token_hash(token, session.auth_token_hash):
             raise HTTPException(status_code=403, detail="잘못된 인증 토큰입니다.")
             
-        # [수정] naive datetime 비교 시 발생할 수 있는 TypeError 방지
-        current_now = datetime.now(timezone.utc)
+        # [수정] naive datetime 비교 시 발생할 수 있는 TypeError 방지 및 시간대 통일
+        current_now = get_current_time()
         expires_at = session.token_expires_at
         if expires_at and expires_at.tzinfo is None:
-            expires_at = expires_at.replace(tzinfo=timezone.utc)
+            # DB에서 가져온 시간이 Naive한 경우 get_current_time과 동일한 KST 시간대 부여
+            expires_at = expires_at.replace(tzinfo=current_now.tzinfo)
 
         if expires_at and current_now > expires_at:
             raise HTTPException(status_code=403, detail="인증 토큰이 만료되었습니다. (TTL 초과)")
@@ -600,7 +588,7 @@ async def ai_callback(
     else:
         logger.warning(f"[Callback] No clip_video received for {cb.event_uid}")
 
-    discovery_time = cb.clip_start_time or datetime.now()
+    discovery_time = cb.clip_start_time or get_current_time()
     if cb.priority == 1:
         entry = RealtimeCandidate(
             event_uid=cb.event_uid, 
@@ -690,7 +678,7 @@ async def get_similar_candidates(candidate_id: int, db: Session = Depends(get_se
     """
     try:
         import httpx
-        ENV = os.getenv("ENV", "development").lower()
+        ENV = os.getenv("ENV", "development").strip().lower()
         MAIN_AI_URL = os.getenv("MAIN_AI_URL", "http://localhost:5000")
         
         print(f"[Similarity Search] Start for ID: {candidate_id}, ENV: {ENV}")
