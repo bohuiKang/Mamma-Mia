@@ -47,6 +47,13 @@ pip install torch==2.8.0 torchvision==0.23.0 --index-url https://download.pytorc
 pip install -r edge/requirements.txt
 ```
 
+
+```bash
+pip install windows_requirements.txt
+pip3 install torch torchvision --index-url https://download.pytorch.org/whl/cu128
+```
+windows_requirements에는 cu+128로 되어 있어서 128로 설치하는 코드 첨부
+
 For Jetson Orin Nano:
 ```bash
 python -m pip install torch==2.8.0 torchvision==0.23.0  --index-url=https://pypi.jetson-ai-lab.io/jp6/cu126
