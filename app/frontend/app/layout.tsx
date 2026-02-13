@@ -2,7 +2,6 @@
 
 import React from "react";
 import { Geist, Geist_Mono } from "next/font/google";
-import { Analytics } from "@vercel/analytics/next";
 import "./globals.css";
 import { MainNav } from "@/components/sidebar/main-nav";
 import { usePathname } from "next/navigation";
@@ -32,13 +31,12 @@ export default function RootLayout({
           ) : (
             <div className="flex h-full w-full">
               <MainNav />
-              <div className="flex-1 relative overflow-hidden">
+              <div className="flex-1 relative overflow-hidden flex flex-col min-h-0">
                 {children}
               </div>
             </div>
           )}
         </AuthWrapper>
-        <Analytics />
         <Toaster />
       </body>
     </html>

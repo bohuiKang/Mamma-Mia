@@ -164,8 +164,7 @@ __pycache__/
 outputs/
 story4_1_worker/queue/
 
-### MIA Search Storage ###
-app/backend/FastAPI/storage/
+# MIA Search Storage (Rules moved to end of file)
 
 ### main ai redis disk folder ### 
 MA/temp_ram_disk/
@@ -188,7 +187,6 @@ output/
 app/docker/pgdata/
 
 # 중앙 ai 로컬 스토리지
-storage
 test
 
 # Media
@@ -197,7 +195,22 @@ test
 # CCTV data & DB -fw 혹시 몰라서
 cctv_data/
 
-# Temporary clip output -fw 혹시 몰라서
-_tmp_clip/
+# Documentation and temporary logs
+docs/troubleshooting_db.md
 
+# AI Models
 !jetson/hw_ai/models
+
+# --- MIA Storage Exceptions (MUST BE AT THE END) ---
+# Allow tracking the sample template zip while ignoring everything else in storage
+!app/backend/FastAPI/storage/
+app/backend/FastAPI/storage/*
+!app/backend/FastAPI/storage/candidates/
+app/backend/FastAPI/storage/candidates/*
+!app/backend/FastAPI/storage/candidates/sample_template.zip
+!app/backend/FastAPI/storage/candidates/sample_templete.zip
+
+# Broad negation to be absolutely sure
+!**/sample_template.zip
+!**/sample_templete.zip
+# --------------------------------------------------
